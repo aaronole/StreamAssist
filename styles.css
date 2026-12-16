@@ -111,3 +111,4 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .sheet a { color: var(--blue-d); font-weight: 700; }
 .row .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .row .sub2 { font-size: 12px; font-weight: 500; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail { font-size: 11px; color: var(--muted); word-break: break-all; font-family: ui-monospace, Menlo, monospace; user-select: text; -webkit-user-select: text; }
