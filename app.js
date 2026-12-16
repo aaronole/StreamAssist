@@ -202,7 +202,7 @@ function renderSetup() {
       <span class="small">${t.fast.length} fast · ${t.charged.length} charged</span></button>`;
   }).join('');
   const full = state.team.every(Boolean);
-  $app.innerHTML = `<h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
+  $app.innerHTML = `<div class="brand"><img src="ball.png" alt="" width="32" height="32"><span>StreamAssist</span></div><h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
     <div class="grid">${slots}</div>
     <div class="metabox"><label for="meta">Meta · orders the Pokémon list and sets default moves</label>
       <select id="meta" ${metaLoading ? 'disabled' : ''}>${metaList().map(m => `<option value="${metaKey(m)}" ${metaKey(m) === metaKey(state.meta) ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}</select>
@@ -366,7 +366,7 @@ const DIALOGS = {
   },
   confirm() {
     return sheet(`<h2>End this set?</h2><p style="text-align:center">The team of six and all known moves will be erased.</p>
-      <button class="primary" style="background:#c22736" data-act="endSet">End set</button>${closeBtn()}`);
+      <button class="primary" style="background:var(--red-d)" data-act="endSet">End set</button>${closeBtn()}`);
   },
 };
 
