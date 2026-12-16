@@ -3,6 +3,10 @@
 const DATA_URL = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.min.json';
 const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/rankings/';
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
+// Zygarden's API only lets zygarden.gg itself read it from a browser, so reach it through a small relay
+// (see relay-worker.js). Put the relay's address here once it's deployed, e.g. 'https://streamassist-relay.your-name.workers.dev'
+const RELAY = 'streamassist-relay.aaronole.workers.dev';
+const ZG_ORIGIN = RELAY.replace(/\/$/, '') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
@@ -433,7 +437,7 @@ function zgParse(link) {
   const m = u.pathname.match(/^\/(?:api\/v2|matchup)\/(player|community)\/([^/]+)\/tournament\/([^/]+)/);
   if (!m || !/(^|\.)zygarden\.gg$/.test(u.hostname)) throw new Error('That doesn’t look like a Zygarden matchup link.');
   const q = u.searchParams, direct = u.pathname.match(/\/matchup\/([^/]+)$/);
-  const base = `https://api.zygarden.gg/api/v2/${m[1]}/${m[2]}/tournament/${m[3]}`;
+  const base = `${ZG_ORIGIN}/api/v2/${m[1]}/${m[2]}/tournament/${m[3]}`;
   return { kind: m[1], id: m[2], base, api: base + u.search, teamId: q.get('teamId'),
     ids: direct ? [direct[1]] : [q.get('subMatchupId'), q.get('matchupId')].filter(Boolean) };
 }
@@ -509,7 +513,9 @@ async function zgRun(fromJson) {
         if (!zgNetwork(e)) throw e;
         cause = e;
         m.manual = true;
-        throw new Error('The browser couldn’t load that directly (Zygarden may block other sites). Use the paste option below.');
+        throw new Error(RELAY
+          ? 'Couldn’t reach the relay. Check its address in app.js, or use the paste option below.'
+          : 'Zygarden only lets its own site read its data from a browser, so this needs a small relay (see relay-worker.js). Until then, use the paste option below.');
       }
     }
     const isMatchup = !!(data.participant1 && data.participant2);
