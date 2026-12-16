@@ -26,7 +26,7 @@ h1 { font-size: 22px; text-align: center; margin: 8px 40px 4px; }
 
 .hud { margin: 0 62px; background: #eef6f2e8; color: #14495a; border-radius: 14px; padding: 6px 10px; text-align: center; }
 .hud .name { font-size: 18px; }
-.chip { display: inline-block; margin-top: 3px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #0009; }
+.chip { display: inline-block; max-width: 100%; white-space: normal; margin-top: 3px; padding: 3px 10px; border-radius: 12px; font-size: 13px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px #0009; }
 .countrow { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 8px; }
 .minus, .spacer { width: 56px; height: 56px; flex: none; }
 .minus { border-radius: 50%; background: #ffffff26; font-size: 34px; }
@@ -51,6 +51,9 @@ h1 { font-size: 22px; text-align: center; margin: 8px 40px 4px; }
 .move.ready .circle { border-color: #fff; box-shadow: 0 0 14px #fff9; }
 .circle i { position: absolute; inset: 0; }
 .times { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 900; text-shadow: 0 1px 4px #000; }
+.togo { margin-top: 5px; padding: 2px 9px; border-radius: 10px; background: #0008; font-size: 15px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.move.ready .togo { background: #2fbf9a; color: #05261e; }
+.charged.many .togo { font-size: 13px; padding: 2px 7px; }
 .mname { margin-top: 5px; font-size: 13px; font-weight: 700; text-align: center; line-height: 1.2; text-transform: uppercase; }
 .charged.many { flex-wrap: wrap; row-gap: 8px; }
 .charged.many .move { flex: 0 0 calc((100% - 20px) / 3); }
