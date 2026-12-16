@@ -381,7 +381,8 @@ const DIALOGS = {
       <p class="hint">Paste a matchup link from Zygarden. You’ll confirm which side is your opponent, and their six are filled in with PvPoke’s recommended moves.</p>
       <input id="zurl" type="url" placeholder="https://zygarden.gg/matchup/…" value="${esc(m.url || '')}" autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="primary" data-act="zgGo" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Loading…' : 'Find teams'}</button>
-      ${m.error ? `<p class="err">${esc(m.error)}</p>` : ''}${manual}`);
+      ${m.error ? `<p class="err">${esc(m.error)}</p>` : ''}
+      ${m.detail ? `<p class="detail">Details: ${esc(m.detail)}${m.tried ? `<br>Tried: <a href="${esc(m.tried)}" target="_blank" rel="noopener">${esc(m.tried)}</a>` : ''}</p>` : ''}${manual}`);
   },
   zgPick() {
     const many = modal.entries.length > 3;
@@ -477,9 +478,13 @@ function zgSpecies(r) {
   return hit ? hit.speciesId : null;
 }
 
+/* A failed request (blocked, offline) as opposed to a bug in our own code */
+const zgNetwork = e => e instanceof TypeError && /fetch|network|load failed/i.test(e.message);
+
 async function zgRun(fromJson) {
   const m = modal;
-  m.error = ''; m.busy = true; render();
+  m.error = ''; m.detail = ''; m.busy = true; render();
+  let tried = '', cause = null;
   try {
     let info = null;
     try { info = zgParse(m.url || ''); } catch (e) { if (!fromJson) throw e; }
@@ -487,6 +492,7 @@ async function zgRun(fromJson) {
     if (fromJson) data = JSON.parse(m.json || '');
     else {
       const get = async url => {
+        tried = url;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`Zygarden answered ${res.status}.`);
         return res.json();
@@ -496,11 +502,12 @@ async function zgRun(fromJson) {
           try {
             const j = await get(`${info.base}/matchup/${mid}`);
             if (j.participant1 && j.participant2) { data = j; break; }
-          } catch (e) { if (e instanceof TypeError) throw e; }
+          } catch (e) { if (zgNetwork(e)) throw e; }
         }
         if (!data) data = await get(info.api);
       } catch (e) {
-        if (!(e instanceof TypeError)) throw e;
+        if (!zgNetwork(e)) throw e;
+        cause = e;
         m.manual = true;
         throw new Error('The browser couldn’t load that directly (Zygarden may block other sites). Use the paste option below.');
       }
@@ -517,7 +524,10 @@ async function zgRun(fromJson) {
     if (!isMatchup && entries.length === 1) return zgImport(entries[0]);
     modal = { type: 'zgPick', entries, title: isMatchup ? 'Which side is your opponent?' : 'Who’s your opponent?' };
   } catch (e) {
+    console.error('Zygarden import', e);
     m.error = e instanceof SyntaxError ? 'That doesn’t look like the data from the link.' : e.message;
+    m.detail = `${(cause || e).name}: ${(cause || e).message}`;
+    m.tried = tried;
   }
   m.busy = false; render();
 }
