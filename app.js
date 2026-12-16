@@ -371,22 +371,23 @@ const DIALOGS = {
   zg() {
     const m = modal;
     let api = '';
-    try { api = zgParse(m.url || '').api; } catch {}
+    try { const i = zgParse(m.url || ''); api = i.ids.length ? `${i.base}/matchup/${i.ids[0]}` : i.api; } catch {}
     const manual = m.manual
       ? `<p class="hint">${api ? `Open <a href="${esc(api)}" target="_blank" rel="noopener">this page</a>, select all, copy, and paste it here.` : 'Paste the matchup link above first, then open the data page it gives you.'}</p>
          <textarea id="zjson" rows="4" placeholder="Paste the page’s text here" spellcheck="false">${esc(m.json || '')}</textarea>
          <button class="primary" data-act="zgJson" ${m.busy ? 'disabled' : ''}>Use pasted data</button>`
       : '<button class="link" data-act="zgManual">Paste the data instead</button>';
     return sheet(`<div class="head"><h2>Import from Zygarden</h2>${closeBtn()}</div>
-      <p class="hint">Paste a matchup link from Zygarden, then choose your opponent. Their six are filled in with PvPoke’s recommended moves.</p>
+      <p class="hint">Paste a matchup link from Zygarden. You’ll confirm which side is your opponent, and their six are filled in with PvPoke’s recommended moves.</p>
       <input id="zurl" type="url" placeholder="https://zygarden.gg/matchup/…" value="${esc(m.url || '')}" autocomplete="off" autocorrect="off" spellcheck="false">
       <button class="primary" data-act="zgGo" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Loading…' : 'Find teams'}</button>
       ${m.error ? `<p class="err">${esc(m.error)}</p>` : ''}${manual}`);
   },
   zgPick() {
-    return sheet(`<div class="head"><h2>Who’s your opponent?</h2>${closeBtn()}</div>
-      <input id="zq" type="search" placeholder="Search players…" autocomplete="off" autocorrect="off" spellcheck="false">
-      <div class="scroll" id="zlist">${zgList('')}</div>`, true);
+    const many = modal.entries.length > 3;
+    return sheet(`<div class="head"><h2>${esc(modal.title || 'Who’s your opponent?')}</h2>${closeBtn()}</div>
+      ${many ? '<input id="zq" type="search" placeholder="Search players…" autocomplete="off" autocorrect="off" spellcheck="false">' : ''}
+      <div class="scroll" id="zlist">${zgList('')}</div>`, many);
   },
   confirm() {
     return sheet(`<h2>End this set?</h2><p style="text-align:center">The team of six and all known moves will be erased.</p>
@@ -423,13 +424,27 @@ function switchTo(slot) {
 }
 
 /* ---------- Zygarden import ---------- */
-/* Matchup page link -> the tournament data behind it (same ids and query string on api.zygarden.gg) */
+/* Matchup page link -> the data behind it (same ids on api.zygarden.gg). When the link carries a matchup id
+   (the individual game's id comes first in team events) the matchup itself says who is playing whom. */
 function zgParse(link) {
   let u;
   try { u = new URL(link.trim()); } catch { throw new Error('Paste the full Zygarden matchup link.'); }
   const m = u.pathname.match(/^\/(?:api\/v2|matchup)\/(player|community)\/([^/]+)\/tournament\/([^/]+)/);
   if (!m || !/(^|\.)zygarden\.gg$/.test(u.hostname)) throw new Error('That doesn’t look like a Zygarden matchup link.');
-  return { api: `https://api.zygarden.gg/api/v2/${m[1]}/${m[2]}/tournament/${m[3]}${u.search}`, teamId: u.searchParams.get('teamId') };
+  const q = u.searchParams, direct = u.pathname.match(/\/matchup\/([^/]+)$/);
+  const base = `https://api.zygarden.gg/api/v2/${m[1]}/${m[2]}/tournament/${m[3]}`;
+  return { kind: m[1], id: m[2], base, api: base + u.search, teamId: q.get('teamId'),
+    ids: direct ? [direct[1]] : [q.get('subMatchupId'), q.get('matchupId')].filter(Boolean) };
+}
+
+/* A matchup has exactly two sides. CP limit isn't included, so infer the league from the highest CP on the team. */
+function zgMatchup(j) {
+  const league = roster => {
+    const top = Math.max(0, ...roster.map(r => r.combatPower || 0));
+    return !top ? undefined : top <= 1500 ? 1500 : top <= 2500 ? 2500 : 10000;
+  };
+  return [j.participant1, j.participant2].filter(p => p && p.roster && p.roster.length)
+    .map(p => ({ id: p.id, name: p.name, roster: p.roster, cp: league(p.roster) }));
 }
 
 /* Everyone with a registered team: solo players, or team members (skipping your own team when the link names it) */
@@ -468,24 +483,39 @@ async function zgRun(fromJson) {
   try {
     let info = null;
     try { info = zgParse(m.url || ''); } catch (e) { if (!fromJson) throw e; }
-    let t;
-    if (fromJson) t = JSON.parse(m.json || '');
+    let data = null;
+    if (fromJson) data = JSON.parse(m.json || '');
     else {
-      try {
-        const res = await fetch(info.api);
+      const get = async url => {
+        const res = await fetch(url);
         if (!res.ok) throw new Error(`Zygarden answered ${res.status}.`);
-        t = await res.json();
+        return res.json();
+      };
+      try {
+        for (const mid of info.ids) {
+          try {
+            const j = await get(`${info.base}/matchup/${mid}`);
+            if (j.participant1 && j.participant2) { data = j; break; }
+          } catch (e) { if (e instanceof TypeError) throw e; }
+        }
+        if (!data) data = await get(info.api);
       } catch (e) {
         if (!(e instanceof TypeError)) throw e;
         m.manual = true;
         throw new Error('The browser couldn’t load that directly (Zygarden may block other sites). Use the paste option below.');
       }
     }
-    const entries = zgEntries(t, info && info.teamId);
-    if (!entries.length) throw new Error('No team lists are visible in that tournament yet.');
+    const isMatchup = !!(data.participant1 && data.participant2);
+    const entries = isMatchup ? zgMatchup(data) : zgEntries(data, info && info.teamId);
+    if (!entries.length) throw new Error('No team lists are visible there yet.');
     if (modal !== m) return;
-    if (entries.length === 1) return zgImport(entries[0]);
-    modal = { type: 'zgPick', entries };
+    if (isMatchup && info && info.kind === 'player') {
+      // A player link names one side; the opponent is the other
+      const other = entries.filter(e => e.id !== info.id);
+      if (other.length === 1 && other.length < entries.length) return zgImport(other[0]);
+    }
+    if (!isMatchup && entries.length === 1) return zgImport(entries[0]);
+    modal = { type: 'zgPick', entries, title: isMatchup ? 'Which side is your opponent?' : 'Who’s your opponent?' };
   } catch (e) {
     m.error = e instanceof SyntaxError ? 'That doesn’t look like the data from the link.' : e.message;
   }
