@@ -1,13 +1,15 @@
 'use strict';
 
 const DATA_URL = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.min.json';
-const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
+const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/rankings/';
+const RANK_URLS = [RANK_BASE + 'all/overall/rankings-1500.json', RANK_BASE + 'mega/overall/rankings-1500.json'];
+const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state', RECS_KEY = 'fc-recs';
 const COLORS = { normal:'#919aa2', fire:'#f08a30', water:'#3b82d6', electric:'#e8bd18', grass:'#4caf50', ice:'#4cc5bd', fighting:'#d3425f',
   poison:'#a552cc', ground:'#c97b45', flying:'#7d9bdc', psychic:'#f26d78', bug:'#8cb52b', rock:'#b8a467', ghost:'#5460b8',
   dragon:'#0b6dc3', dark:'#55525f', steel:'#4f8ea1', fairy:'#e483d6' };
 
 const $app = document.getElementById('app'), $modal = document.getElementById('modal');
-let MOVES = {}, MONS = [], BY_ID = {};
+let MOVES = {}, MONS = [], BY_ID = {}, RECS = {}; // RECS: speciesId -> PvPoke recommended [fast, charged, charged]
 let state = load(STATE_KEY) || freshState();
 let modal = null; // {type, ...} for user-opened dialogs
 
@@ -27,7 +29,29 @@ function useData(data) {
   BY_ID = Object.fromEntries(MONS.map(p => [p.speciesId, p]));
 }
 
+const isMega = id => /_(mega|primal)/.test(id);
+
+/* PvPoke's recommended movesets: megas come from the mega rankings, everyone else from the main list */
+async function fetchRecs() {
+  const get = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const [all, mega] = await Promise.allSettled(RANK_URLS.map(get));
+  const recs = { ...RECS };
+  const take = (res, wantMega) => {
+    if (res.status !== 'fulfilled') return;
+    for (const x of res.value) {
+      if (isMega(x.speciesId) !== wantMega) continue;
+      const moves = x.moveset.filter(id => id !== 'none');
+      if (moves.length) recs[x.speciesId] = moves;
+    }
+  };
+  take(all, false); take(mega, true);
+  RECS = recs;
+  save(RECS_KEY, recs);
+}
+
 async function init() {
+  RECS = load(RECS_KEY) || {};
+  const recsReady = fetchRecs();
   try {
     const res = await fetch(DATA_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error(res.status);
@@ -43,28 +67,59 @@ async function init() {
     }
     useData(cached);
   }
+  // First visit has no cached recommendations, so wait (briefly) for them; later visits refresh in the background
+  if (!Object.keys(RECS).length) await Promise.race([recsReady, new Promise(r => setTimeout(r, 8000))]);
   // Drop anything PvPoke no longer lists
   if (state.team.some(t => t && !BY_ID[t.id])) state = freshState();
   render();
 }
 
-/* Moves a species can have. Return / Frustration are offered but not pre-selected. */
+/* Moves a species can have, plus anything PvPoke recommends (mega moves aren't in the base list).
+   Return / Frustration are offered but not pre-selected unless recommended. */
 function movePool(p) {
   const extra = p.speciesId.endsWith('_shadow') ? ['FRUSTRATION'] : (p.tags || []).includes('shadoweligible') ? ['RETURN'] : [];
-  const have = id => MOVES[id];
+  const rec = (RECS[p.speciesId] || []).filter(id => MOVES[id]);
+  const isFast = id => MOVES[id].energy === 0;
+  const uniq = list => [...new Set(list)].filter(id => MOVES[id]);
+  const recFast = rec.filter(isFast), recCharged = rec.filter(id => !isFast(id));
   return {
-    fast: p.fastMoves.filter(have),
-    charged: [...new Set([...p.chargedMoves, ...extra])].filter(have),
+    fast: uniq([...p.fastMoves, ...recFast]),
+    charged: uniq([...p.chargedMoves, ...extra, ...recCharged]),
     optional: extra,
+    recFast, recCharged,
   };
+}
+
+/* Default viable moves: PvPoke's recommended set, or everything except Return/Frustration if it has none */
+function defaultMoves(pool) {
+  if (pool.recFast.length && pool.recCharged.length) return { fast: [...pool.recFast], charged: [...pool.recCharged] };
+  const keep = list => list.filter(m => !pool.optional.includes(m));
+  return { fast: keep(pool.fast), charged: keep(pool.charged) };
 }
 
 /* ---------- battle math ---------- */
 const mon = slot => BY_ID[state.team[slot].id];
+/* Fast moves that give the same energy make identical counts, so only ask when the options differ */
+const needsFast = slot => new Set(state.team[slot].fast.map(id => MOVES[id].energyGain)).size > 1;
 function fastMoveFor(slot) {
-  const viable = state.team[slot].fast;
-  if (viable.length === 1) return viable[0];
-  return viable.includes(state.known[slot]) ? state.known[slot] : null;
+  const { fast } = state.team[slot], known = state.known[slot];
+  if (fast.includes(known)) return known;
+  return needsFast(slot) ? null : fast[0];
+}
+function fastLabel(slot) {
+  if (!needsFast(slot)) return state.team[slot].fast.map(id => MOVES[id].name).join(' / ');
+  const id = fastMoveFor(slot);
+  return id ? MOVES[id].name : null;
+}
+
+/* How many fast moves until a charged move: the next one, then double, then how far past double */
+function toGo(energy, cost, gain) {
+  const moves = e => Math.ceil(e / gain);
+  const times = Math.floor(energy / cost);
+  if (!times) return `${moves(cost - energy)} away`;
+  if (times === 1) return cost * 2 <= 100 ? `${moves(cost * 2 - energy)} to ×2` : 'Ready';
+  const over = Math.floor((energy - cost * 2) / gain);
+  return over ? `+${over} past ×2` : 'at ×2';
 }
 /* Energy is replayed from the log, so correcting a fast move fixes the total.
    Log entries: 'f' = one fast move, a number = energy spent on a charged move. */
@@ -110,9 +165,9 @@ function renderSetup() {
 
 function renderLead() {
   const slots = state.team.map((t, i) => {
-    const p = mon(i), id = fastMoveFor(i);
+    const p = mon(i), label = fastLabel(i);
     return `<button class="slot" data-act="lead" data-i="${i}"><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
-      <span class="small">${id ? esc(MOVES[id].name) : 'fast move unknown'}</span></button>`;
+      <span class="small">${label ? esc(label) : 'fast move unknown'}</span></button>`;
   }).join('');
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
     <h1>Who did they lead?</h1><p class="sub">Tap their first Pokémon.</p><div class="grid">${slots}</div>`;
@@ -124,7 +179,7 @@ function trayTile(slot, act) {
     ${esc(mon(slot).speciesName)}${dots(mon(slot).types)}<span class="small">${energyOf(slot)} energy</span></button>`;
 }
 
-function chargedButtons(slot, energy) {
+function chargedButtons(slot, energy, gain) {
   const groups = new Map();
   for (const id of state.team[slot].charged) {
     const cost = MOVES[id].energy;
@@ -147,9 +202,11 @@ function chargedButtons(slot, energy) {
       return fill ? `<i style="background:${pie(shade)};clip-path:inset(${(1 - fill) * 100}% 0 0 0)"></i>` : '';
     }).join('');
     const times = Math.floor(energy / cost);
+    const togo = toGo(energy, cost, gain);
     return `<button class="move ${times ? 'ready' : ''}" data-act="throw" data-cost="${cost}">
       <span class="cost">${cost}</span>
       <span class="circle"><i style="background:${pie(0)};opacity:.25"></i>${layers}${times > 1 ? `<span class="times">×${times}</span>` : ''}</span>
+      <span class="togo">${togo}</span>
       <span class="mname">${ids.map(id => esc(MOVES[id].name)).join('<br>')}</span></button>`;
   }).join('');
 }
@@ -162,8 +219,9 @@ function renderBattle() {
   const bench = b.seen.filter(s => s !== slot);
   let tray = bench.map(s => trayTile(s, 'switch')).join('');
   if (b.seen.length < 3) tray += `<button class="tile" data-act="unknown">SWITCH</button>`;
+  const solo = needsFast(slot) || state.team[slot].fast.length === 1;
   const chip = move
-    ? `<button class="chip" data-act="fast" style="background:${COLORS[move.type]}">${esc(move.name)} · +${move.energyGain}</button>`
+    ? `<${needsFast(slot) ? 'button' : 'span'} class="chip" data-act="fast" style="background:${solo ? COLORS[move.type] : '#4b6584'}">${esc(fastLabel(slot))} · +${move.energyGain}</${needsFast(slot) ? 'button' : 'span'}>`
     : `<button class="chip" data-act="fast" style="background:#777">Choose fast move</button>`;
 
   $app.innerHTML = `
@@ -180,7 +238,7 @@ function renderBattle() {
       <div class="tapzone" data-tap>Tap for each<br>fast move</div>
       <div class="tray">${tray}</div>
     </div>
-    <div class="charged">${chargedButtons(slot, energy)}</div>`;
+    <div class="charged">${chargedButtons(slot, energy, move ? move.energyGain : 1)}</div>`;
   // Five or more circles wrap onto two rows so the names stay readable
   const row = $app.querySelector('.charged');
   row.classList.toggle('many', row.children.length > 4);
@@ -276,11 +334,9 @@ function searchResults(query) {
 /* ---------- actions ---------- */
 function openMoves(i, id) {
   const current = state.team[i];
-  const pool = movePool(BY_ID[id]);
-  const preset = list => list.filter(m => !pool.optional.includes(m));
   modal = { type: 'moves', i, draft: current && current.id === id
     ? { id, fast: [...current.fast], charged: [...current.charged] }
-    : { id, fast: preset(pool.fast), charged: preset(pool.charged) } };
+    : { id, ...defaultMoves(movePool(BY_ID[id])) } };
 }
 
 function switchTo(slot) {
@@ -314,7 +370,7 @@ const ACTIONS = {
   },
   ready: () => { state.screen = state.battle ? 'battle' : 'lead'; },
   lead: d => { state.battle = freshBattle(+d.i); state.undo = []; state.screen = 'battle'; },
-  fast: () => { if (state.team[state.battle.active].fast.length > 1) modal = { type: 'fast' }; },
+  fast: () => { if (needsFast(state.battle.active)) modal = { type: 'fast' }; },
   setFast: d => {
     snapshot();
     state.known[state.battle.active] = d.id;
