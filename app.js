@@ -5,7 +5,7 @@ const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/da
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
 // Zygarden's API only lets zygarden.gg itself read it from a browser, so reach it through a small relay
 // (see relay-worker.js). Put the relay's address here once it's deployed, e.g. 'https://streamassist-relay.your-name.workers.dev'
-const RELAY = 'streamassist-relay.aaronole.workers.dev';
+const RELAY = 'https://streamassist-relay.aaronole.workers.dev';
 const ZG_ORIGIN = RELAY.replace(/\/$/, '') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
