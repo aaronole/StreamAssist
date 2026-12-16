@@ -2,19 +2,23 @@
 
 const DATA_URL = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/gamemaster.min.json';
 const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/data/rankings/';
-const RANK_URLS = [RANK_BASE + 'all/overall/rankings-1500.json', RANK_BASE + 'mega/overall/rankings-1500.json'];
-const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state', RECS_KEY = 'fc-recs';
+const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
+const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
+const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#919aa2', fire:'#f08a30', water:'#3b82d6', electric:'#e8bd18', grass:'#4caf50', ice:'#4cc5bd', fighting:'#d3425f',
   poison:'#a552cc', ground:'#c97b45', flying:'#7d9bdc', psychic:'#f26d78', bug:'#8cb52b', rock:'#b8a467', ghost:'#5460b8',
   dragon:'#0b6dc3', dark:'#55525f', steel:'#4f8ea1', fairy:'#e483d6' };
 
 const $app = document.getElementById('app'), $modal = document.getElementById('modal');
-let MOVES = {}, MONS = [], BY_ID = {}, RECS = {}; // RECS: speciesId -> PvPoke recommended [fast, charged, charged]
+let MOVES = {}, MONS = [], BY_ID = {}, FORMATS = [];
+let RECS = {};          // current meta: speciesId -> PvPoke recommended [fast, charged, charged]
+let ORDER = new Map();  // current meta: speciesId -> rank (0 = best)
+let metaLoading = false, metaFailed = false;
 let state = load(STATE_KEY) || freshState();
 let modal = null; // {type, ...} for user-opened dialogs
 
-function freshState() {
-  return { screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [] };
+function freshState(meta = DEFAULT_META) {
+  return { meta: { ...meta }, screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [] };
 }
 function freshBattle(lead) { return { active: lead, seen: [lead], fainted: [], log: {}, picking: false }; }
 
@@ -27,37 +31,76 @@ function useData(data) {
   MOVES = Object.fromEntries(data.moves.map(m => [m.moveId, m]));
   MONS = data.pokemon.filter(p => p.released !== false);
   BY_ID = Object.fromEntries(MONS.map(p => [p.speciesId, p]));
+  FORMATS = data.formats || [];
 }
 
 const isMega = id => /_(mega|primal)/.test(id);
+const metaKey = m => `${m.cup}:${m.cp}`;
 
-/* PvPoke's recommended movesets: megas come from the mega rankings, everyone else from the main list */
-async function fetchRecs() {
+/* Meta dropdown: the three open leagues, then PvPoke's formats. The "mega" cups are left out because
+   the open leagues already use the mega rankings. */
+function metaList() {
+  const seen = new Set(), list = [];
+  const add = (cup, cp, title) => { const k = metaKey({ cup, cp }); if (!seen.has(k)) { seen.add(k); list.push({ cup, cp, title }); } };
+  add('all', 1500, 'Great League'); add('all', 2500, 'Ultra League'); add('all', 10000, 'Master League');
+  for (const f of FORMATS) if (f.cup !== 'mega' && !NO_RANKINGS.includes(f.cup)) add(f.cup, f.cp, f.title);
+  return list;
+}
+
+/* Rankings for one meta: the order Pokémon are listed in, and PvPoke's recommended moveset for each.
+   Open leagues rank from the mega file (it includes everyone plus the megas); movesets for non-megas
+   still come from the "all" file and movesets for megas from the mega file. */
+async function fetchMeta(m) {
   const get = url => fetch(url).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
-  const [all, mega] = await Promise.allSettled(RANK_URLS.map(get));
-  const recs = { ...RECS };
-  const take = (res, wantMega) => {
-    if (res.status !== 'fulfilled') return;
-    for (const x of res.value) {
-      if (isMega(x.speciesId) !== wantMega) continue;
+  const file = cup => get(`${RANK_BASE}${cup}/overall/rankings-${m.cp}.json`);
+  const recs = {};
+  const take = (list, keep) => {
+    for (const x of list) {
       const moves = x.moveset.filter(id => id !== 'none');
-      if (moves.length) recs[x.speciesId] = moves;
+      if (moves.length && keep(x.speciesId)) recs[x.speciesId] = moves;
     }
   };
-  take(all, false); take(mega, true);
-  RECS = recs;
-  save(RECS_KEY, recs);
+  let order, complete = true;
+  if (m.cup === 'all') {
+    const [all, mega] = await Promise.allSettled([file('all'), file('mega')]);
+    if (all.status !== 'fulfilled' && mega.status !== 'fulfilled') throw new Error('no rankings');
+    complete = all.status === 'fulfilled' && mega.status === 'fulfilled';
+    if (all.status === 'fulfilled') take(all.value, id => !isMega(id));
+    if (mega.status === 'fulfilled') take(mega.value, isMega);
+    order = (mega.status === 'fulfilled' ? mega : all).value.map(x => x.speciesId);
+  } else {
+    const list = await file(m.cup);
+    take(list, () => true);
+    order = list.map(x => x.speciesId);
+  }
+  return { data: { order, recs }, complete };
+}
+
+let metaToken = 0;
+const applyMeta = d => { RECS = d.recs; ORDER = new Map(d.order.map((id, i) => [id, i])); };
+
+/* Cached rankings are used straight away and refreshed in the background; returns false if there are none */
+async function loadMeta(meta) {
+  const token = ++metaToken, key = 'fc-rk-' + metaKey(meta), cached = load(key);
+  const fetching = fetchMeta(meta).then(r => { if (r.complete) save(key, r.data); return r.data; }).catch(() => null);
+  if (cached) {
+    applyMeta(cached);
+    fetching.then(d => { if (d && token === metaToken) applyMeta(d); });
+    return true;
+  }
+  const d = await fetching;
+  if (token !== metaToken) return true; // a newer selection took over
+  applyMeta(d || { recs: {}, order: [] });
+  return !!d;
 }
 
 async function init() {
-  RECS = load(RECS_KEY) || {};
-  const recsReady = fetchRecs();
   try {
     const res = await fetch(DATA_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error(res.status);
     const data = await res.json();
     useData(data);
-    save(DATA_KEY, { moves: data.moves, pokemon: data.pokemon.map(({ speciesId, speciesName, dex, types, fastMoves, chargedMoves, tags, released, searchPriority }) =>
+    save(DATA_KEY, { moves: data.moves, formats: data.formats, pokemon: data.pokemon.map(({ speciesId, speciesName, dex, types, fastMoves, chargedMoves, tags, released, searchPriority }) =>
       ({ speciesId, speciesName, dex, types, fastMoves, chargedMoves, tags, released, searchPriority })) });
   } catch {
     const cached = load(DATA_KEY);
@@ -67,10 +110,11 @@ async function init() {
     }
     useData(cached);
   }
-  // First visit has no cached recommendations, so wait (briefly) for them; later visits refresh in the background
-  if (!Object.keys(RECS).length) await Promise.race([recsReady, new Promise(r => setTimeout(r, 8000))]);
+  if (!state.meta || !metaList().some(m => metaKey(m) === metaKey(state.meta))) state.meta = { ...DEFAULT_META };
   // Drop anything PvPoke no longer lists
-  if (state.team.some(t => t && !BY_ID[t.id])) state = freshState();
+  if (state.team.some(t => t && !BY_ID[t.id])) state = freshState(state.meta);
+  // First visit to a meta waits (briefly) for its rankings; later visits start from the cache
+  metaFailed = !(await Promise.race([loadMeta(state.meta), new Promise(r => setTimeout(() => r(true), 8000))]));
   render();
 }
 
@@ -152,14 +196,17 @@ function render() {
 
 function renderSetup() {
   const slots = state.team.map((t, i) => {
-    if (!t) return `<button class="slot empty" data-act="edit" data-i="${i}">+</button>`;
+    if (!t) return `<button class="slot empty" data-act="edit" data-i="${i}" ${metaLoading ? 'disabled' : ''}>+</button>`;
     const p = BY_ID[t.id];
-    return `<button class="slot" data-act="edit" data-i="${i}"><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
+    return `<button class="slot" data-act="edit" data-i="${i}" ${metaLoading ? 'disabled' : ''}><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
       <span class="small">${t.fast.length} fast · ${t.charged.length} charged</span></button>`;
   }).join('');
   const full = state.team.every(Boolean);
   $app.innerHTML = `<h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
     <div class="grid">${slots}</div>
+    <div class="metabox"><label for="meta">Meta · orders the Pokémon list and sets default moves</label>
+      <select id="meta" ${metaLoading ? 'disabled' : ''}>${metaList().map(m => `<option value="${metaKey(m)}" ${metaKey(m) === metaKey(state.meta) ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}</select>
+      <span class="small">${metaLoading ? 'Loading rankings…' : metaFailed ? 'Couldn’t load rankings for this meta, so every move is pre-selected.' : ''}</span></div>
     <button class="primary" data-act="ready" ${full ? '' : 'disabled'}>${state.battle ? 'Resume battle' : 'Ready'}</button>`;
 }
 
@@ -175,8 +222,11 @@ function renderLead() {
 
 function trayTile(slot, act) {
   const fainted = state.battle.fainted.includes(slot);
+  const id = fastMoveFor(slot), energy = energyOf(slot);
+  const count = id ? Math.floor(energy / MOVES[id].energyGain) : '–';
   return `<button class="tile ${fainted ? 'fainted' : ''}" ${fainted ? 'disabled' : `data-act="${act}" data-i="${slot}"`}>
-    ${esc(mon(slot).speciesName)}${dots(mon(slot).types)}<span class="small">${energyOf(slot)} energy</span></button>`;
+    <span>${esc(mon(slot).speciesName)}</span>${dots(mon(slot).types)}
+    <span class="tcount">${count}</span><span class="tlabel">count</span><span class="tenergy">${energy} energy</span></button>`;
 }
 
 function chargedButtons(slot, energy, gain) {
@@ -322,11 +372,12 @@ const DIALOGS = {
 
 function searchResults(query) {
   const q = query.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const rank = p => ORDER.has(p.speciesId) ? ORDER.get(p.speciesId) : 1e6; // unranked go last
   const clean = p => p.speciesName.toLowerCase().replace(/[^a-z0-9 ]/g, '');
   const takenDex = new Set(state.team.filter((t, i) => t && i !== modal.i).map(t => BY_ID[t.id].dex));
   return MONS.filter(p => !takenDex.has(p.dex) && q.split(' ').every(w => clean(p).includes(w)))
-    .sort((a, b) => (clean(b).startsWith(q) - clean(a).startsWith(q)) || a.speciesName.localeCompare(b.speciesName))
-    .slice(0, 40)
+    .sort((a, b) => (clean(b).startsWith(q) - clean(a).startsWith(q)) || (rank(a) - rank(b)) || a.speciesName.localeCompare(b.speciesName))
+    .slice(0, 50)
     .map(p => `<button class="row" data-act="choose" data-id="${p.speciesId}">${dots(p.types)}${esc(p.speciesName)}</button>`).join('')
     || '<p>No match.</p>';
 }
@@ -401,7 +452,7 @@ const ACTIONS = {
   newBattle: () => { state.battle = null; state.undo = []; state.screen = 'lead'; modal = null; },
   movesets: () => { state.screen = 'setup'; modal = null; },
   confirmEnd: () => { modal = { type: 'confirm' }; },
-  endSet: () => { state = freshState(); modal = null; },
+  endSet: () => { state = freshState(state.meta); modal = null; },
 };
 
 document.addEventListener('click', e => {
@@ -424,6 +475,17 @@ document.addEventListener('pointerdown', e => {
   snapshot();
   (b.log[slot] ||= []).push('f');
   render();
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'meta') return;
+  const [cup, cp] = e.target.value.split(':');
+  state.meta = { cup, cp: +cp };
+  const mine = metaKey(state.meta);
+  metaLoading = true; metaFailed = false; render();
+  const ok = await loadMeta(state.meta);
+  if (metaKey(state.meta) !== mine) return;
+  metaLoading = false; metaFailed = !ok; render();
 });
 
 document.addEventListener('input', e => {
