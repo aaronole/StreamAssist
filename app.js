@@ -5,15 +5,16 @@ const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/da
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
-const COLORS = { normal:'#919aa2', fire:'#f08a30', water:'#3b82d6', electric:'#e8bd18', grass:'#4caf50', ice:'#4cc5bd', fighting:'#d3425f',
-  poison:'#a552cc', ground:'#c97b45', flying:'#7d9bdc', psychic:'#f26d78', bug:'#8cb52b', rock:'#b8a467', ghost:'#5460b8',
-  dragon:'#0b6dc3', dark:'#55525f', steel:'#4f8ea1', fairy:'#e483d6' };
+const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
+  poison:'#9262b0', ground:'#b98258', flying:'#8ea3d4', psychic:'#d9737d', bug:'#93ab4a', rock:'#aa9c6e', ghost:'#6a72a8',
+  dragon:'#3f7cb8', dark:'#5d5a66', steel:'#6b97a8', fairy:'#d68ccb' };
 
 const $app = document.getElementById('app'), $modal = document.getElementById('modal');
 let MOVES = {}, MONS = [], BY_ID = {}, FORMATS = [];
 let RECS = {};          // current meta: speciesId -> PvPoke recommended [fast, charged, charged]
 let ORDER = new Map();  // current meta: speciesId -> rank (0 = best)
 let metaLoading = false, metaFailed = false;
+let notice = ''; // one-line message on the setup screen
 let state = load(STATE_KEY) || freshState();
 let modal = null; // {type, ...} for user-opened dialogs
 
@@ -203,6 +204,8 @@ function renderSetup() {
   }).join('');
   const full = state.team.every(Boolean);
   $app.innerHTML = `<div class="brand"><img src="ball.png" alt="" width="32" height="32"><span>StreamAssist</span></div><h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
+    ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
+    ${state.battle ? '' : '<button class="ghost" data-act="zgOpen">Import from a Zygarden link</button>'}
     <div class="grid">${slots}</div>
     <div class="metabox"><label for="meta">Meta · orders the Pokémon list and sets default moves</label>
       <select id="meta" ${metaLoading ? 'disabled' : ''}>${metaList().map(m => `<option value="${metaKey(m)}" ${metaKey(m) === metaKey(state.meta) ? 'selected' : ''}>${esc(m.title)}</option>`).join('')}</select>
@@ -270,9 +273,10 @@ function renderBattle() {
   let tray = bench.map(s => trayTile(s, 'switch')).join('');
   if (b.seen.length < 3) tray += `<button class="tile" data-act="unknown">SWITCH</button>`;
   const solo = needsFast(slot) || state.team[slot].fast.length === 1;
+  const tag = needsFast(slot) ? 'button' : 'span';
   const chip = move
-    ? `<${needsFast(slot) ? 'button' : 'span'} class="chip" data-act="fast" style="background:${solo ? COLORS[move.type] : '#4b6584'}">${esc(fastLabel(slot))} · +${move.energyGain}</${needsFast(slot) ? 'button' : 'span'}>`
-    : `<button class="chip" data-act="fast" style="background:#777">Choose fast move</button>`;
+    ? `<${tag} class="chip" data-act="fast"><span class="dot" style="background:${solo ? COLORS[move.type] : '#9aa8b1'}"></span>${esc(fastLabel(slot))} · +${move.energyGain}</${tag}>`
+    : `<button class="chip pick" data-act="fast">Choose fast move</button>`;
 
   $app.innerHTML = `
     <button class="corner ko" data-act="ko" ${b.fainted.includes(slot) ? 'disabled' : ''}>KO</button>
@@ -364,6 +368,26 @@ const DIALOGS = {
       ${item('confirmEnd', 'End set', 'erases everything', 'danger')}
       ${closeBtn('Close')}`);
   },
+  zg() {
+    const m = modal;
+    let api = '';
+    try { api = zgParse(m.url || '').api; } catch {}
+    const manual = m.manual
+      ? `<p class="hint">${api ? `Open <a href="${esc(api)}" target="_blank" rel="noopener">this page</a>, select all, copy, and paste it here.` : 'Paste the matchup link above first, then open the data page it gives you.'}</p>
+         <textarea id="zjson" rows="4" placeholder="Paste the page’s text here" spellcheck="false">${esc(m.json || '')}</textarea>
+         <button class="primary" data-act="zgJson" ${m.busy ? 'disabled' : ''}>Use pasted data</button>`
+      : '<button class="link" data-act="zgManual">Paste the data instead</button>';
+    return sheet(`<div class="head"><h2>Import from Zygarden</h2>${closeBtn()}</div>
+      <p class="hint">Paste a matchup link from Zygarden, then choose your opponent. Their six are filled in with PvPoke’s recommended moves.</p>
+      <input id="zurl" type="url" placeholder="https://zygarden.gg/matchup/…" value="${esc(m.url || '')}" autocomplete="off" autocorrect="off" spellcheck="false">
+      <button class="primary" data-act="zgGo" ${m.busy ? 'disabled' : ''}>${m.busy ? 'Loading…' : 'Find teams'}</button>
+      ${m.error ? `<p class="err">${esc(m.error)}</p>` : ''}${manual}`);
+  },
+  zgPick() {
+    return sheet(`<div class="head"><h2>Who’s your opponent?</h2>${closeBtn()}</div>
+      <input id="zq" type="search" placeholder="Search players…" autocomplete="off" autocorrect="off" spellcheck="false">
+      <div class="scroll" id="zlist">${zgList('')}</div>`, true);
+  },
   confirm() {
     return sheet(`<h2>End this set?</h2><p style="text-align:center">The team of six and all known moves will be erased.</p>
       <button class="primary" style="background:var(--red-d)" data-act="endSet">End set</button>${closeBtn()}`);
@@ -398,7 +422,101 @@ function switchTo(slot) {
   b.picking = false;
 }
 
+/* ---------- Zygarden import ---------- */
+/* Matchup page link -> the tournament data behind it (same ids and query string on api.zygarden.gg) */
+function zgParse(link) {
+  let u;
+  try { u = new URL(link.trim()); } catch { throw new Error('Paste the full Zygarden matchup link.'); }
+  const m = u.pathname.match(/^\/(?:api\/v2|matchup)\/(player|community)\/([^/]+)\/tournament\/([^/]+)/);
+  if (!m || !/(^|\.)zygarden\.gg$/.test(u.hostname)) throw new Error('That doesn’t look like a Zygarden matchup link.');
+  return { api: `https://api.zygarden.gg/api/v2/${m[1]}/${m[2]}/tournament/${m[3]}${u.search}`, teamId: u.searchParams.get('teamId') };
+}
+
+/* Everyone with a registered team: solo players, or team members (skipping your own team when the link names it) */
+function zgEntries(t, teamId) {
+  const out = [];
+  const add = (p, team) => { if (p.roster && p.roster.length) out.push({ name: p.name, team, roster: p.roster, cp: (p.meta || t.meta || {}).cpLimit }); };
+  for (const p of t.participants || []) {
+    if (p.members) { if (p.id !== teamId) p.members.forEach(m => add(m, p.name)); }
+    else add(p, null);
+  }
+  return out;
+}
+
+function zgList(q) {
+  q = q.toLowerCase().trim();
+  const short = r => (r.isShadow ? 'Shadow ' : '') + r.name.replace(' Form)', ')');
+  return modal.entries.map((e, i) => ({ e, i }))
+    .filter(({ e }) => !q || e.name.toLowerCase().includes(q) || (e.team || '').toLowerCase().includes(q))
+    .sort((a, b) => a.e.name.toLowerCase().localeCompare(b.e.name.toLowerCase()))
+    .map(({ e, i }) => `<button class="row" data-act="zgChoose" data-i="${i}"><span class="stack"><span>${esc(e.name)}${e.team ? ` <span class="small">· ${esc(e.team)}</span>` : ''}</span>
+      <span class="sub2">${esc(e.roster.map(short).join(', '))}</span></span></button>`).join('') || '<p>No match.</p>';
+}
+
+function zgSpecies(r) {
+  const shadow = r.id + '_shadow';
+  if (r.isShadow && BY_ID[shadow]) return shadow;
+  if (BY_ID[r.id]) return r.id;
+  const norm = s => s.toLowerCase().replace(' form)', ')').replace(/[^a-z0-9]/g, '');
+  const hit = MONS.find(p => norm(p.speciesName) === norm(r.name + (r.isShadow ? ' (Shadow)' : '')));
+  return hit ? hit.speciesId : null;
+}
+
+async function zgRun(fromJson) {
+  const m = modal;
+  m.error = ''; m.busy = true; render();
+  try {
+    let info = null;
+    try { info = zgParse(m.url || ''); } catch (e) { if (!fromJson) throw e; }
+    let t;
+    if (fromJson) t = JSON.parse(m.json || '');
+    else {
+      try {
+        const res = await fetch(info.api);
+        if (!res.ok) throw new Error(`Zygarden answered ${res.status}.`);
+        t = await res.json();
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+        m.manual = true;
+        throw new Error('The browser couldn’t load that directly (Zygarden may block other sites). Use the paste option below.');
+      }
+    }
+    const entries = zgEntries(t, info && info.teamId);
+    if (!entries.length) throw new Error('No team lists are visible in that tournament yet.');
+    if (modal !== m) return;
+    if (entries.length === 1) return zgImport(entries[0]);
+    modal = { type: 'zgPick', entries };
+  } catch (e) {
+    m.error = e instanceof SyntaxError ? 'That doesn’t look like the data from the link.' : e.message;
+  }
+  m.busy = false; render();
+}
+
+/* Fill the six slots from a roster. The meta follows the player's CP limit (unless it already matches),
+   and each Pokémon gets that meta's recommended moves. */
+async function zgImport(entry) {
+  const cp = entry.cp >= 9999 ? 10000 : entry.cp;
+  if ([1500, 2500, 10000].includes(cp) && state.meta.cp !== cp) state.meta = { cup: 'all', cp };
+  modal = null; metaLoading = true; metaFailed = false; render();
+  const ok = await loadMeta(state.meta);
+  metaLoading = false; metaFailed = !ok;
+  const team = [], missed = [];
+  for (const r of entry.roster.slice(0, 6)) {
+    const id = zgSpecies(r);
+    if (id) team.push({ id, ...defaultMoves(movePool(BY_ID[id])) }); else missed.push(r.name);
+  }
+  while (team.length < 6) team.push(null);
+  state.team = team; state.known = {}; state.undo = []; state.battle = null; state.screen = 'setup';
+  notice = `Imported ${entry.name}’s team.` + (missed.length ? ` Couldn’t match ${missed.join(', ')}, so add that one by hand.` : '');
+  render();
+}
+
 const ACTIONS = {
+  zgOpen: () => { modal = { type: 'zg', url: '', json: '', manual: false, error: '', busy: false }; },
+  zgGo: () => { zgRun(false); },
+  zgJson: () => { zgRun(true); },
+  zgManual: () => { modal.manual = true; },
+  zgChoose: d => { zgImport(modal.entries[+d.i]); },
   edit: d => { const i = +d.i, t = state.team[i]; if (t) openMoves(i, t.id); else modal = { type: 'search', i }; },
   change: () => { modal = { type: 'search', i: modal.i }; },
   choose: d => openMoves(modal.i, d.id),
@@ -419,7 +537,7 @@ const ACTIONS = {
     if (old && old.id !== draft.id) state.undo = [];
     modal = null;
   },
-  ready: () => { state.screen = state.battle ? 'battle' : 'lead'; },
+  ready: () => { notice = ''; state.screen = state.battle ? 'battle' : 'lead'; },
   lead: d => { state.battle = freshBattle(+d.i); state.undo = []; state.screen = 'battle'; },
   fast: () => { if (needsFast(state.battle.active)) modal = { type: 'fast' }; },
   setFast: d => {
@@ -490,6 +608,9 @@ document.addEventListener('change', async e => {
 
 document.addEventListener('input', e => {
   if (e.target.id === 'q') document.getElementById('results').innerHTML = searchResults(e.target.value);
+  if (e.target.id === 'zurl' && modal) modal.url = e.target.value;
+  if (e.target.id === 'zjson' && modal) modal.json = e.target.value;
+  if (e.target.id === 'zq' && modal) document.getElementById('zlist').innerHTML = zgList(e.target.value);
 });
 
 /* Keep the screen awake while watching a stream */
