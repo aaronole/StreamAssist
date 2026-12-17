@@ -5,10 +5,11 @@ const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/da
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
 // Zygarden's API only lets zygarden.gg itself read it from a browser, so reach it through a small relay
 // (see relay-worker.js). Put the relay's address here once it's deployed, e.g. 'https://streamassist-relay.your-name.workers.dev'
-const RELAY = '';
+const RELAY = 'streamassist-relay.aaronole.workers.dev';
 const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)/, 'https://') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
+const SPRITE_FILL = 0.9; // how much of the square a backup icon's visible part should fill
 const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', w: 'versions/generation-viii/sword-shield/icons/', d: '' };
 const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
@@ -197,11 +198,12 @@ function toGo(energy, cost, gain) {
   return over ? `+${over} past ×2` : 'at ×2';
 }
 /* Energy is replayed from the log, so correcting a fast move fixes the total.
-   Log entries: 'f' = one fast move, a number = energy spent on a charged move. */
+   Log entries: 'f' = one fast move, 'g' = a fast move the app added because a charged move was thrown
+   before the count reached its cost, a number = energy spent on a charged move. */
 function energyOf(slot) {
   const id = fastMoveFor(slot);
   const gain = id ? MOVES[id].energyGain : 0;
-  return (state.battle.log[slot] || []).reduce((e, x) => x === 'f' ? Math.min(100, e + gain) : Math.max(0, e - x), 0);
+  return (state.battle.log[slot] || []).reduce((e, x) => x === 'f' || x === 'g' ? Math.min(100, e + gain) : Math.max(0, e - x), 0);
 }
 
 function snapshot() {
@@ -226,9 +228,36 @@ function spriteUrls(id) {
   urls.push(SPRITE_BASE + file + '.png');
   return urls;
 }
+/* Backup icons are drawn smaller inside their square than the Scarlet/Violet ones, so each is cropped to its visible
+   pixels and scaled up to match. The result is remembered per file. */
+const SPRITE_FIT = new Map();
+function fitSprite(img) {
+  const src = img.currentSrc || img.src;
+  if (src.includes('/scarlet-violet/') || !img.naturalWidth) return;
+  if (!SPRITE_FIT.has(src)) {
+    let fit = '';
+    try {
+      const w = img.naturalWidth, h = img.naturalHeight, c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const px = g.getImageData(0, 0, w, h).data;
+      let x0 = w, y0 = h, x1 = -1, y1 = -1;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 24) {
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      }
+      if (x1 >= 0) {
+        const k = Math.min(3, Math.max(1, SPRITE_FILL * Math.max(w, h) / Math.max(x1 - x0 + 1, y1 - y0 + 1)));
+        const dx = ((x0 + x1 + 1) / 2 - w / 2) / w * 100 * k, dy = ((y0 + y1 + 1) / 2 - h / 2) / h * 100 * k;
+        fit = `translate(${(-dx).toFixed(1)}%, ${(-dy).toFixed(1)}%) scale(${k.toFixed(2)})`;
+      }
+    } catch {}
+    SPRITE_FIT.set(src, fit);
+  }
+  img.style.transform = SPRITE_FIT.get(src);
+}
 const sprite = (id, lazy = false) => {
-  const [first, ...rest] = spriteUrls(id);
-  return `<img class="spr" src="${first}" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
+  const [first, ...rest] = spriteUrls(id), fit = SPRITE_FIT.get(first);
+  return `<img class="spr" src="${first}" crossorigin="anonymous" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async"${fit ? ` style="transform:${fit}"` : ''}>`;
 };
 const moveDot = id => `<span class="dot" style="background:${COLORS[MOVES[id].type]}"></span>`;
 
@@ -379,7 +408,7 @@ function lineRow(line, n) {
     if (!id || !BY_ID[id]) return `<span class="lc unk"><span class="sw md"><span class="q">?</span></span><span class="ln">not seen</span></span>`;
     return `<span class="lc">${i ? '' : '<span class="lead">LEAD</span>'}<span class="sw md">${sprite(id)}</span><span class="ln">${esc(BY_ID[id].speciesName)}</span></span>`;
   }).join('');
-  const res = line.result === 'won' ? 'they won' : line.result === 'lost' ? 'they lost' : '';
+  const res = line.result === 'won' ? 'Win' : line.result === 'lost' ? 'Loss' : '';
   return `<div class="line ${line.result || ''}"><span class="gn">Game ${n}${res ? ` · ${res}` : ''}</span><div class="cells">${cells}</div></div>`;
 }
 function historyHtml() {
@@ -390,7 +419,7 @@ function historyHtml() {
     return `<div class="sx"><span class="sw md">${sprite(t.id)}</span><span class="ln">${esc(BY_ID[t.id].speciesName)}</span>
       <span class="tg">${n ? `brought ${n}×${led[t.id] ? ` · led ${led[t.id]}×` : ''}` : 'not brought yet'}</span></div>`;
   }).join('');
-  return `<h3>Lines so far</h3>${lines}<h3>Their six</h3><div class="sixgrid">${six}</div>`;
+  return `<h3>Line history</h3>${lines}<h3>Their six</h3><div class="sixgrid">${six}</div>`;
 }
 function renderPrep() {
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
@@ -495,9 +524,9 @@ const DIALOGS = {
       <div class="scroll" id="zlist">${zgList('')}</div>`, many);
   },
   result() {
-    return sheet(`<h2>How did that game end?</h2><p class="hint">Their line gets marked green if they won and red if they lost.</p>
-      <button class="primary win" data-act="finish" data-result="won">They won</button>
-      <button class="primary lose" data-act="finish" data-result="lost">They lost</button>${closeBtn()}`);
+    return sheet(`<h2>How did the game end?</h2>
+      <button class="primary win" data-act="finish" data-result="won">Win</button>
+      <button class="primary lose" data-act="finish" data-result="lost">Loss</button>${closeBtn()}`);
   },
   history() {
     return sheet(`<div class="head"><h2>Line history</h2>${closeBtn('Close')}</div><div class="scroll">${historyHtml()}</div>`, true);
@@ -702,12 +731,23 @@ const ACTIONS = {
     state.known[state.battle.active] = d.id;
     modal = null;
   },
-  minus: () => { snapshot(); state.battle.log[state.battle.active].pop(); },
+  minus: () => {
+    snapshot();
+    const log = state.battle.log[state.battle.active];
+    // Taking back a charged move also takes back the fast moves that were added to reach it
+    if (typeof log.pop() === 'number') while (log[log.length - 1] === 'g') log.pop();
+  },
   throw: d => {
     const b = state.battle;
     if (b.fainted.includes(b.active)) return;
     snapshot();
-    (b.log[b.active] ||= []).push(+d.cost);
+    const cost = +d.cost, log = (b.log[b.active] ||= []), id = fastMoveFor(b.active);
+    // They can't land on exactly enough energy by luck, so if the count was short, we missed fast moves: add them
+    if (id) {
+      const gain = MOVES[id].energyGain, have = energyOf(b.active);
+      for (let n = have < cost ? Math.ceil((cost - have) / gain) : 0; n > 0; n--) log.push('g');
+    }
+    log.push(cost);
   },
   unknown: () => { state.battle.picking = true; },
   cancelPick: () => { state.battle.picking = false; },
@@ -775,12 +815,14 @@ document.addEventListener('input', e => {
   if (e.target.id === 'zq' && modal) document.getElementById('zlist').innerHTML = zgList(e.target.value);
 });
 
+document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.classList.contains('spr')) fitSprite(e.target); }, true);
+
 /* Step down the sprite list when an image is missing */
 document.addEventListener('error', e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.classList.contains('spr')) return;
   const next = (img.dataset.alt || '').split('|').filter(Boolean);
-  if (next.length) { img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
+  if (next.length) { img.style.transform = ''; img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
 }, true);
 
 /* "Back" peek: hover with a mouse; press and hold on touch (it disappears the moment you let go) */
