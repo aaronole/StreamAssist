@@ -10,7 +10,7 @@ const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
 const SPRITE_FILL = 0.88;
-const SHADOW_STYLE = 'b'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura // how much of the square a backup icon's visible part should fill
+const SHADOW_STYLE = 'c'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura // how much of the square a backup icon's visible part should fill
 const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
 const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
