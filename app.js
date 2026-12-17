@@ -9,7 +9,7 @@ const RELAY = '';
 const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)/, 'https://') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
-const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
+const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', w: 'versions/generation-viii/sword-shield/icons/', d: '' };
 const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
@@ -123,6 +123,9 @@ async function loadMeta(meta) {
 }
 
 async function init() {
+  if (typeof SPRITE_MAP === 'undefined') await new Promise(done => {
+    const el = document.createElement('script'); el.src = 'sprites.js?v=4'; el.onload = el.onerror = done; document.head.appendChild(el);
+  });
   try {
     const res = await fetch(DATA_URL, { cache: 'no-cache' });
     if (!res.ok) throw new Error(res.status);
@@ -212,14 +215,14 @@ function undo() {
 
 /* ---------- rendering ---------- */
 const dots = types => `<span class="dots">${types.filter(t => t !== 'none').map(t => `<span class="dot" style="background:${COLORS[t]}"></span>`).join('')}</span>`;
-/* Scarlet/Violet menu icons from PokeAPI's sprite repo. Species SV lacks use their Pokémon HOME render (closest in style),
+/* Scarlet/Violet menu icons from PokeAPI's sprite repo. Species SV lacks use the Sword/Shield menu icons,
    then the plain sprite; each <img> steps down that list if a file is missing. */
 function spriteUrls(id) {
   const base = id.replace(/_shadow$/, ''), dex = BY_ID[id] ? BY_ID[id].dex : '';
   const code = (typeof SPRITE_MAP !== 'undefined' && (SPRITE_MAP[base] || SPRITE_MAP[id])) || 's' + dex, file = code.slice(1);
   const urls = [];
   if (code[0] === 's') urls.push(SPRITE_BASE + SPRITE_DIRS.s + file + '.png');
-  if (code[0] === 's' || code[0] === 'h') urls.push(SPRITE_BASE + SPRITE_DIRS.h + file + '.png');
+  if (code[0] === 's' || code[0] === 'w') urls.push(SPRITE_BASE + SPRITE_DIRS.w + file + '.png');
   urls.push(SPRITE_BASE + file + '.png');
   return urls;
 }
@@ -317,7 +320,7 @@ function peekHtml() {
   const rows = [0, 1, 2, 3, 4, 5].filter(s => s !== b.active).map(s => {
     const ko = b.fainted.includes(s), seen = b.seen.includes(s);
     const cls = ko ? 'fainted' : seen ? 'seen' : full ? 'out' : '';
-    const tag = ko ? 'KO' : seen ? 'seen' : full ? 'not in line' : '';
+    const tag = ko ? 'fainted' : seen ? 'seen' : full ? 'not in line' : '';
     return `<div class="pk ${cls}"><span class="sw sm">${sprite(state.team[s].id)}</span><span class="nm">${esc(mon(s).speciesName)}</span><span class="tg">${tag}</span></div>`;
   }).join('');
   return `<div class="peek" tabindex="0" role="button" aria-label="Who could be in the back"><span class="pl">BACK</span><span class="ph"></span>
@@ -360,14 +363,10 @@ function renderBattle() {
 
 /* ---------- line history ---------- */
 /* A finished battle is saved as the Pokémon seen (lead first) and which fainted, by species so team edits can't scramble it */
-function archive() {
-  const b = state.battle;
-  if (!b) return false;
-  const touched = b.seen.length > 1 || b.fainted.length || Object.values(b.log).some(l => l.length);
-  if (!touched) return false;
-  const id = s => state.team[s].id;
-  state.history.push({ seen: b.seen.map(id), fainted: b.fainted.map(id) });
-  return true;
+const touched = b => b.seen.length > 1 || b.fainted.length || Object.values(b.log).some(l => l.length);
+function archive(result) {
+  const b = state.battle, id = s => state.team[s].id;
+  state.history.push({ seen: b.seen.map(id), fainted: b.fainted.map(id), result });
 }
 function histStats() {
   const brought = {}, led = {};
@@ -378,16 +377,17 @@ function lineRow(line, n) {
   const cells = [0, 1, 2].map(i => {
     const id = line.seen[i];
     if (!id || !BY_ID[id]) return `<span class="lc unk"><span class="sw md"><span class="q">?</span></span><span class="ln">not seen</span></span>`;
-    return `<span class="lc ${line.fainted.includes(id) ? 'ko' : ''}">${i ? '' : '<span class="lead">LEAD</span>'}<span class="sw md">${sprite(id)}</span><span class="ln">${esc(BY_ID[id].speciesName)}</span></span>`;
+    return `<span class="lc">${i ? '' : '<span class="lead">LEAD</span>'}<span class="sw md">${sprite(id)}</span><span class="ln">${esc(BY_ID[id].speciesName)}</span></span>`;
   }).join('');
-  return `<div class="line"><span class="gn">Game ${n}</span><div class="cells">${cells}</div></div>`;
+  const res = line.result === 'won' ? 'they won' : line.result === 'lost' ? 'they lost' : '';
+  return `<div class="line ${line.result || ''}"><span class="gn">Game ${n}${res ? ` · ${res}` : ''}</span><div class="cells">${cells}</div></div>`;
 }
 function historyHtml() {
   const { brought, led } = histStats();
   const lines = state.history.map((l, i) => lineRow(l, i + 1)).join('') || '<p class="hint">No finished battles yet.</p>';
   const six = state.team.filter(Boolean).map(t => {
     const n = brought[t.id] || 0;
-    return `<div class="sx ${n ? '' : 'fresh'}"><span class="sw md">${sprite(t.id)}</span><span class="ln">${esc(BY_ID[t.id].speciesName)}</span>
+    return `<div class="sx"><span class="sw md">${sprite(t.id)}</span><span class="ln">${esc(BY_ID[t.id].speciesName)}</span>
       <span class="tg">${n ? `brought ${n}×${led[t.id] ? ` · led ${led[t.id]}×` : ''}` : 'not brought yet'}</span></div>`;
   }).join('');
   return `<h3>Lines so far</h3>${lines}<h3>Their six</h3><div class="sixgrid">${six}</div>`;
@@ -396,7 +396,7 @@ function renderPrep() {
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
     <h1>Battle prep</h1><p class="sub">Game ${state.history.length + 1} next · what they’ve brought so far</p>
     <div class="prepbody">${historyHtml()}</div>
-    <button class="primary" data-act="toLead">Choose their lead</button>
+    <button class="primary" data-act="toLead">Next battle</button>
     <button class="link ctr" data-act="movesets">Edit movesets</button>`;
 }
 
@@ -493,6 +493,11 @@ const DIALOGS = {
     return sheet(`<div class="head"><h2>${esc(modal.title || 'Who’s your opponent?')}</h2>${closeBtn()}</div>
       ${many ? '<input id="zq" type="search" placeholder="Search players…" autocomplete="off" autocorrect="off" spellcheck="false">' : ''}
       <div class="scroll" id="zlist">${zgList('')}</div>`, many);
+  },
+  result() {
+    return sheet(`<h2>How did that game end?</h2><p class="hint">Their line gets marked green if they won and red if they lost.</p>
+      <button class="primary win" data-act="finish" data-result="won">They won</button>
+      <button class="primary lose" data-act="finish" data-result="lost">They lost</button>${closeBtn()}`);
   },
   history() {
     return sheet(`<div class="head"><h2>Line history</h2>${closeBtn('Close')}</div><div class="scroll">${historyHtml()}</div>`, true);
@@ -719,7 +724,12 @@ const ACTIONS = {
   menu: () => { modal = { type: 'menu' }; },
   close: () => { modal = null; },
   undo: () => { undo(); modal = null; },
-  newBattle: () => { const kept = archive(); state.battle = null; state.undo = []; state.screen = kept ? 'prep' : 'lead'; modal = null; },
+  // Ending a battle asks who won; one nothing was done in just goes back to picking a lead
+  newBattle: () => {
+    if (state.battle && touched(state.battle)) { modal = { type: 'result' }; return; }
+    state.battle = null; state.undo = []; state.screen = 'lead'; modal = null;
+  },
+  finish: d => { archive(d.result); state.battle = null; state.undo = []; state.screen = 'prep'; modal = null; },
   movesets: () => { state.screen = 'setup'; modal = null; },
   confirmEnd: () => { modal = { type: 'confirm' }; },
   endSet: () => { state = freshState(state.meta); modal = null; },
