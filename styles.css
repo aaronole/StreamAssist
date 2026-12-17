@@ -78,7 +78,7 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; margin-top: 4px; padding: 3px 11px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--chip); border: 1px solid var(--line); }
 .chip.pick { background: var(--inv-bg); color: var(--inv-ink); border-color: var(--inv-bg); }
 .countrow { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 8px; }
-.minus { width: 56px; height: 56px; flex: none; }
+.minus { width: 56px; height: 56px; flex: none; margin-left: 20px; } /* balances the wider Backline button */
 .minus { border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 34px; color: var(--muted); }
 .count { font-size: 76px; font-weight: 900; line-height: 1; min-width: 100px; text-align: center; font-variant-numeric: tabular-nums; }
 .energy { text-align: center; font-size: 19px; font-weight: 600; color: var(--muted); }
@@ -160,20 +160,16 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .spr { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
 .spr.gone { visibility: hidden; }
 .row .sw { margin: -6px 0; }
-.small.hist { color: var(--link); font-weight: 600; }
 
 /* Appearance button on the first screen */
 .corner.theme { right: max(12px, calc(50% - 248px)); width: 40px; height: 40px; font-size: 20px; color: var(--muted); }
 
 /* "Back" peek */
-.peek { position: relative; width: 56px; height: 56px; flex: none; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
+.peek { position: relative; width: 76px; height: 56px; flex: none; border-radius: 20px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; touch-action: none; cursor: help; outline: none; }
 .peek:active, .peek.open { background: var(--soft); }
 .peek:focus-visible { box-shadow: 0 0 0 2px var(--blue); }
-.peek .pl { font-size: 12px; font-weight: 800; letter-spacing: .06em; color: var(--ink); }
-.peek .ph { font-size: 10px; color: var(--muted); }
-.peek .ph::after { content: "hold"; }
-@media (hover: hover) { .peek .ph::after { content: "hover"; } }
+.peek .pl { font-size: 11px; font-weight: 800; line-height: 1.15; letter-spacing: .02em; color: var(--ink); text-align: center; }
 .peekpop { display: none; position: absolute; top: calc(100% + 8px); right: 0; width: 244px; z-index: 6; padding: 6px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--pop); text-align: left; cursor: default; }
 .peek.open .peekpop { display: block; }
 .pkh { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); padding: 2px 8px 4px; }
