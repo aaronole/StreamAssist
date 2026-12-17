@@ -292,13 +292,11 @@ function renderSetup() {
 function renderLead() {
   const slots = state.team.map((t, i) => {
     const p = mon(i), label = fastLabel(i);
-    const n = histStats(), b = n.brought[p.speciesId] || 0, l = n.led[p.speciesId] || 0;
     return `<button class="slot" data-act="lead" data-i="${i}"><span class="sw md">${sprite(state.team[i].id)}</span><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
-      <span class="small">${label ? esc(label) : 'fast move unknown'}</span>
-      ${state.history.length ? `<span class="small hist">${b ? `brought ${b}× · led ${l}×` : 'not brought yet'}</span>` : ''}</button>`;
+      <span class="small">${label ? esc(label) : 'fast move unknown'}</span></button>`;
   }).join('');
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
-    <h1>Who did they lead?</h1><p class="sub">Tap their first Pokémon.</p><div class="grid">${slots}</div>`;
+    <h1>Select Lead</h1><div class="grid">${slots}</div>`;
 }
 
 function trayTile(slot, act) {
@@ -342,7 +340,7 @@ function chargedButtons(slot, energy, gain) {
   }).join('');
 }
 
-/* "Could be in the back": the five they aren't using. Seen ones are highlighted, KO'd ones crossed out,
+/* "Potential Backline" peek: the five they aren't using. Seen ones are highlighted, KO'd ones crossed out,
    and once all three are known the rest are marked as not in this line. */
 function peekHtml() {
   const b = state.battle, full = b.seen.length >= 3;
@@ -352,8 +350,8 @@ function peekHtml() {
     const tag = ko ? 'fainted' : seen ? 'seen' : full ? 'not in line' : '';
     return `<div class="pk ${cls}"><span class="sw sm">${sprite(state.team[s].id)}</span><span class="nm">${esc(mon(s).speciesName)}</span><span class="tg">${tag}</span></div>`;
   }).join('');
-  return `<div class="peek" tabindex="0" role="button" aria-label="Who could be in the back"><span class="pl">BACK</span><span class="ph"></span>
-    <div class="peekpop"><div class="pkh">Could be in the back</div>${rows}</div></div>`;
+  return `<div class="peek" tabindex="0" role="button" aria-label="What's in the back?"><span class="pl">Potential<br>Backline</span>
+    <div class="peekpop"><div class="pkh">What's in the back?</div>${rows}</div></div>`;
 }
 
 function renderBattle() {
