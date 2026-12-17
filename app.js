@@ -5,11 +5,12 @@ const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/da
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
 // Zygarden's API only lets zygarden.gg itself read it from a browser, so reach it through a small relay
 // (see relay-worker.js). Put the relay's address here once it's deployed, e.g. 'https://streamassist-relay.your-name.workers.dev'
-const RELAY = 'streamassist-relay.aaronole.workers.dev';
+const RELAY = 'https://streamassist-relay.aaronole.workers.dev';
 const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)/, 'https://') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
-const SPRITE_FILL = 0.88; // how much of the square a backup icon's visible part should fill
+const SPRITE_FILL = 0.88; // how much of the square a backup icon (border included) should fill
+const SPRITE_OUTLINE = 1.9; // thickness of its dark border, in pixels of a 128px image (about 0.7px at the usual size)
 const SHADOW_STYLE = 'c'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura
 const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
 const THEME_KEY = 'fc-theme';
@@ -229,39 +230,48 @@ function spriteUrls(id) {
   urls.push(SPRITE_BASE + file + '.png');
   return urls;
 }
-/* Backup icons are drawn smaller inside their square than the Scarlet/Violet ones, so each is cropped to its visible
-   pixels and scaled up to match. The result is remembered per file. */
-const SPRITE_FIT = new Map();
-function fitSprite(img) {
-  const src = img.currentSrc || img.src;
-  if (src.includes('/scarlet-violet/') || !img.naturalWidth) return;
-  if (!SPRITE_FIT.has(src)) {
-    let fit = '';
+/* Backup icons (HOME renders) are redrawn once into a square: cropped to the visible pixels, scaled to match the size of
+   the Scarlet/Violet icons, and given a dark border like theirs. Done in a canvas so it looks the same in every browser. */
+const SPRITE_BAKED = new Map(); // original url -> processed image
+function bakeSprite(img) {
+  const src = img.src;
+  if (src.startsWith('data:') || src.includes('/scarlet-violet/') || !img.naturalWidth) return;
+  if (!SPRITE_BAKED.has(src)) {
+    let out = '';
     try {
-      const sc = Math.min(1, 128 / Math.max(img.naturalWidth, img.naturalHeight));
-      const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc), c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
-      const px = g.getImageData(0, 0, w, h).data;
+      const N = 128, edge = SPRITE_OUTLINE;
+      const sc = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc);
+      const work = document.createElement('canvas'); work.width = w; work.height = h;
+      const wg = work.getContext('2d'); wg.drawImage(img, 0, 0, w, h);
+      const px = wg.getImageData(0, 0, w, h).data;
       let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 24) {
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       }
       if (x1 >= 0) {
-        const k = Math.min(3, Math.max(1, SPRITE_FILL * Math.max(w, h) / Math.max(x1 - x0 + 1, y1 - y0 + 1)));
-        const dx = ((x0 + x1 + 1) / 2 - w / 2) / w * 100 * k, dy = ((y0 + y1 + 1) / 2 - h / 2) / h * 100 * k;
-        fit = `translate(${(-dx).toFixed(1)}%, ${(-dy).toFixed(1)}%) scale(${k.toFixed(2)})`;
+        const bw = x1 - x0 + 1, bh = y1 - y0 + 1, k = Math.min(4, (N * SPRITE_FILL - 2 * edge) / Math.max(bw, bh));
+        const dw = bw * k, dh = bh * k, dx = (N - dw) / 2, dy = (N - dh) / 2;
+        const body = document.createElement('canvas'); body.width = N; body.height = N;
+        const bg = body.getContext('2d'); bg.imageSmoothingQuality = 'high'; bg.drawImage(work, x0, y0, bw, bh, dx, dy, dw, dh);
+        const ink = document.createElement('canvas'); ink.width = N; ink.height = N;   // the same shape in solid dark
+        const ig = ink.getContext('2d'); ig.drawImage(body, 0, 0); ig.globalCompositeOperation = 'source-in'; ig.fillStyle = '#0a141b'; ig.fillRect(0, 0, N, N);
+        const res = document.createElement('canvas'); res.width = N; res.height = N;
+        const rg = res.getContext('2d');
+        for (let a = 0; a < 24; a++) rg.drawImage(ink, Math.cos(a * Math.PI / 12) * edge, Math.sin(a * Math.PI / 12) * edge);
+        rg.drawImage(body, 0, 0);
+        out = res.toDataURL('image/png');
       }
     } catch {}
-    SPRITE_FIT.set(src, fit);
+    SPRITE_BAKED.set(src, out);
   }
-  img.style.transform = SPRITE_FIT.get(src);
-  img.classList.add('bk');
+  const done = SPRITE_BAKED.get(src);
+  if (done) img.src = done;
 }
 const sprite = (id, lazy = false) => {
-  const [first, ...rest] = spriteUrls(id), fit = SPRITE_FIT.get(first);
-  const cls = `spr${SPRITE_FIT.has(first) ? ' bk' : ''}${/_shadow$/.test(id) ? ` shd shd-${SHADOW_STYLE}` : ''}`;
-  return `<img class="${cls}" src="${first}" crossorigin="anonymous" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async"${fit ? ` style="transform:${fit}"` : ''}>`;
+  const [first, ...rest] = spriteUrls(id), baked = SPRITE_BAKED.get(first);
+  const cls = `spr${/_shadow$/.test(id) ? ` shd shd-${SHADOW_STYLE}` : ''}`;
+  return `<img class="${cls}" src="${baked || first}" crossorigin="anonymous" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
 };
 const moveDot = id => `<span class="dot" style="background:${COLORS[MOVES[id].type]}"></span>`;
 
@@ -817,14 +827,14 @@ document.addEventListener('input', e => {
   if (e.target.id === 'zq' && modal) document.getElementById('zlist').innerHTML = zgList(e.target.value);
 });
 
-document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.classList.contains('spr')) fitSprite(e.target); }, true);
+document.addEventListener('load', e => { if (e.target instanceof HTMLImageElement && e.target.classList.contains('spr')) bakeSprite(e.target); }, true);
 
 /* Step down the sprite list when an image is missing */
 document.addEventListener('error', e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.classList.contains('spr')) return;
   const next = (img.dataset.alt || '').split('|').filter(Boolean);
-  if (next.length) { img.style.transform = ''; img.classList.remove('bk'); img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
+  if (next.length) { img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
 }, true);
 
 /* "Back" peek: hover with a mouse; press and hold on touch (it disappears the moment you let go) */
