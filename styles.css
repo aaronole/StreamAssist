@@ -207,12 +207,9 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .primary.lose { background: var(--lose); }
 .link.ctr { align-self: center; flex: none; margin-top: 2px; }
 
-/* Backup (HOME) icons get a dark outline like the Scarlet/Violet icons have */
-.spr.bk { filter: drop-shadow(0.72px 0 0 #0a141b) drop-shadow(-0.72px 0 0 #0a141b) drop-shadow(0 0.72px 0 #0a141b) drop-shadow(0 -0.72px 0 #0a141b); }
 /* Shadow Pokémon: purple haze following the outline of the sprite */
 .spr.shd-a { --haze: drop-shadow(0 0 2px #a855f7) drop-shadow(0 0 4px #a855f7); }
 .spr.shd-b { --haze: drop-shadow(0 0 4px #a855f7cc) drop-shadow(0 0 9px #9333eaa0); }
 .spr.shd-c { --haze: drop-shadow(1px 0 0 #a855f7) drop-shadow(-1px 0 0 #a855f7) drop-shadow(0 1px 0 #a855f7) drop-shadow(0 -1px 0 #a855f7) drop-shadow(0 0 6px #9333eab0); }
 .spr.shd-d { --haze: drop-shadow(0 0 3px #c026d3) drop-shadow(0 0 7px #7e22ce) drop-shadow(0 0 12px #6b21a8b0); }
 .spr.shd { filter: var(--haze); }
-.spr.shd.bk { filter: drop-shadow(0.72px 0 0 #0a141b) drop-shadow(-0.72px 0 0 #0a141b) drop-shadow(0 0.72px 0 #0a141b) drop-shadow(0 -0.72px 0 #0a141b) var(--haze); }
