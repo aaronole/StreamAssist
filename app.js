@@ -9,8 +9,9 @@ const RELAY = 'streamassist-relay.aaronole.workers.dev';
 const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)/, 'https://') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
-const SPRITE_FILL = 0.9; // how much of the square a backup icon's visible part should fill
-const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', w: 'versions/generation-viii/sword-shield/icons/', d: '' };
+const SPRITE_FILL = 0.88;
+const SHADOW_STYLE = 'b'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura // how much of the square a backup icon's visible part should fill
+const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
 const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
@@ -217,14 +218,14 @@ function undo() {
 
 /* ---------- rendering ---------- */
 const dots = types => `<span class="dots">${types.filter(t => t !== 'none').map(t => `<span class="dot" style="background:${COLORS[t]}"></span>`).join('')}</span>`;
-/* Scarlet/Violet menu icons from PokeAPI's sprite repo. Species SV lacks use the Sword/Shield menu icons,
+/* Scarlet/Violet menu icons from PokeAPI's sprite repo. Species SV lacks use their Pokémon HOME render (given a dark outline to look like the SV icons),
    then the plain sprite; each <img> steps down that list if a file is missing. */
 function spriteUrls(id) {
   const base = id.replace(/_shadow$/, ''), dex = BY_ID[id] ? BY_ID[id].dex : '';
   const code = (typeof SPRITE_MAP !== 'undefined' && (SPRITE_MAP[base] || SPRITE_MAP[id])) || 's' + dex, file = code.slice(1);
   const urls = [];
   if (code[0] === 's') urls.push(SPRITE_BASE + SPRITE_DIRS.s + file + '.png');
-  if (code[0] === 's' || code[0] === 'w') urls.push(SPRITE_BASE + SPRITE_DIRS.w + file + '.png');
+  if (code[0] === 's' || code[0] === 'h') urls.push(SPRITE_BASE + SPRITE_DIRS.h + file + '.png');
   urls.push(SPRITE_BASE + file + '.png');
   return urls;
 }
@@ -237,9 +238,10 @@ function fitSprite(img) {
   if (!SPRITE_FIT.has(src)) {
     let fit = '';
     try {
-      const w = img.naturalWidth, h = img.naturalHeight, c = document.createElement('canvas');
+      const sc = Math.min(1, 128 / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.round(img.naturalWidth * sc), h = Math.round(img.naturalHeight * sc), c = document.createElement('canvas');
       c.width = w; c.height = h;
-      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, w, h);
       const px = g.getImageData(0, 0, w, h).data;
       let x0 = w, y0 = h, x1 = -1, y1 = -1;
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 3] > 24) {
@@ -254,10 +256,12 @@ function fitSprite(img) {
     SPRITE_FIT.set(src, fit);
   }
   img.style.transform = SPRITE_FIT.get(src);
+  img.classList.add('bk');
 }
 const sprite = (id, lazy = false) => {
   const [first, ...rest] = spriteUrls(id), fit = SPRITE_FIT.get(first);
-  return `<img class="spr" src="${first}" crossorigin="anonymous" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async"${fit ? ` style="transform:${fit}"` : ''}>`;
+  const cls = `spr${SPRITE_FIT.has(first) ? ' bk' : ''}${/_shadow$/.test(id) ? ` shd shd-${SHADOW_STYLE}` : ''}`;
+  return `<img class="${cls}" src="${first}" crossorigin="anonymous" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async"${fit ? ` style="transform:${fit}"` : ''}>`;
 };
 const moveDot = id => `<span class="dot" style="background:${COLORS[MOVES[id].type]}"></span>`;
 
@@ -421,7 +425,7 @@ function historyHtml() {
 }
 function renderPrep() {
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
-    <h1>Battle prep</h1><p class="sub">Game ${state.history.length + 1} next · what they’ve brought so far</p>
+    <h1>Battle Prep</h1><p class="sub">Game ${state.history.length + 1} next · what they’ve brought so far</p>
     <div class="prepbody">${historyHtml()}</div>
     <button class="primary" data-act="toLead">Next battle</button>
     <button class="link ctr" data-act="movesets">Edit movesets</button>`;
@@ -820,7 +824,7 @@ document.addEventListener('error', e => {
   const img = e.target;
   if (!(img instanceof HTMLImageElement) || !img.classList.contains('spr')) return;
   const next = (img.dataset.alt || '').split('|').filter(Boolean);
-  if (next.length) { img.style.transform = ''; img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
+  if (next.length) { img.style.transform = ''; img.classList.remove('bk'); img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
 }, true);
 
 /* "Back" peek: hover with a mouse; press and hold on touch (it disappears the moment you let go) */
