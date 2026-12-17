@@ -5,9 +5,12 @@ const RANK_BASE = 'https://raw.githubusercontent.com/pvpoke/pvpoke/master/src/da
 const DATA_KEY = 'fc-data', STATE_KEY = 'fc-state';
 // Zygarden's API only lets zygarden.gg itself read it from a browser, so reach it through a small relay
 // (see relay-worker.js). Put the relay's address here once it's deployed, e.g. 'https://streamassist-relay.your-name.workers.dev'
-const RELAY = 'https://streamassist-relay.aaronole.workers.dev';
-const ZG_ORIGIN = RELAY.replace(/\/$/, '') || 'https://api.zygarden.gg';
+const RELAY = '';
+const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)/, 'https://') || 'https://api.zygarden.gg';
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
+const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
+const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
+const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
   poison:'#9262b0', ground:'#b98258', flying:'#8ea3d4', psychic:'#d9737d', bug:'#93ab4a', rock:'#aa9c6e', ghost:'#6a72a8',
@@ -21,9 +24,29 @@ let metaLoading = false, metaFailed = false;
 let notice = ''; // one-line message on the setup screen
 let state = load(STATE_KEY) || freshState();
 let modal = null; // {type, ...} for user-opened dialogs
+state.history ||= []; // saves from before line history existed
+if (state.screen === 'prep' && !state.history.length) state.screen = 'lead';
+
+/* ---------- appearance ---------- */
+const themeMode = () => { try { return localStorage.getItem(THEME_KEY) || 'auto'; } catch { return 'auto'; } };
+const THEME_LABEL = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+function applyTheme() {
+  const mode = themeMode(), root = document.documentElement;
+  if (mode === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = mode;
+  const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.content = dark ? '#0d1a22' : '#eef4f8';
+}
+function cycleTheme() {
+  const next = { auto: 'light', light: 'dark', dark: 'auto' }[themeMode()];
+  try { localStorage.setItem(THEME_KEY, next); } catch {}
+  applyTheme();
+}
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
 function freshState(meta = DEFAULT_META) {
-  return { meta: { ...meta }, screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [] };
+  return { meta: { ...meta }, screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [], history: [] };
 }
 function freshBattle(lead) { return { active: lead, seen: [lead], fainted: [], log: {}, picking: false }; }
 
@@ -189,12 +212,28 @@ function undo() {
 
 /* ---------- rendering ---------- */
 const dots = types => `<span class="dots">${types.filter(t => t !== 'none').map(t => `<span class="dot" style="background:${COLORS[t]}"></span>`).join('')}</span>`;
+/* Scarlet/Violet menu icons from PokeAPI's sprite repo. Species SV lacks use their Pokémon HOME render (closest in style),
+   then the plain sprite; each <img> steps down that list if a file is missing. */
+function spriteUrls(id) {
+  const base = id.replace(/_shadow$/, ''), dex = BY_ID[id] ? BY_ID[id].dex : '';
+  const code = (typeof SPRITE_MAP !== 'undefined' && (SPRITE_MAP[base] || SPRITE_MAP[id])) || 's' + dex, file = code.slice(1);
+  const urls = [];
+  if (code[0] === 's') urls.push(SPRITE_BASE + SPRITE_DIRS.s + file + '.png');
+  if (code[0] === 's' || code[0] === 'h') urls.push(SPRITE_BASE + SPRITE_DIRS.h + file + '.png');
+  urls.push(SPRITE_BASE + file + '.png');
+  return urls;
+}
+const sprite = (id, lazy = false) => {
+  const [first, ...rest] = spriteUrls(id);
+  return `<img class="spr" src="${first}" data-alt="${rest.join('|')}" alt="" draggable="false" ${lazy ? 'loading="lazy"' : ''} decoding="async">`;
+};
 const moveDot = id => `<span class="dot" style="background:${COLORS[MOVES[id].type]}"></span>`;
 
 function render() {
   save(STATE_KEY, state);
   if (state.screen === 'setup') renderSetup();
   else if (state.screen === 'lead') renderLead();
+  else if (state.screen === 'prep') renderPrep();
   else renderBattle();
   renderModal();
 }
@@ -203,11 +242,12 @@ function renderSetup() {
   const slots = state.team.map((t, i) => {
     if (!t) return `<button class="slot empty" data-act="edit" data-i="${i}" ${metaLoading ? 'disabled' : ''}>+</button>`;
     const p = BY_ID[t.id];
-    return `<button class="slot" data-act="edit" data-i="${i}" ${metaLoading ? 'disabled' : ''}><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
+    return `<button class="slot" data-act="edit" data-i="${i}" ${metaLoading ? 'disabled' : ''}><span class="sw md">${sprite(t.id)}</span><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
       <span class="small">${t.fast.length} fast · ${t.charged.length} charged</span></button>`;
   }).join('');
   const full = state.team.every(Boolean);
-  $app.innerHTML = `<div class="brand"><img src="ball.png" alt="" width="32" height="32"><span>StreamAssist</span></div><h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
+  $app.innerHTML = `<button class="corner theme" data-act="theme" aria-label="Appearance: ${THEME_LABEL[themeMode()]}" title="Appearance: ${THEME_LABEL[themeMode()]}">◐</button>
+    <div class="brand"><img src="ball.png" alt="" width="32" height="32"><span>StreamAssist</span></div><h1>Opponent’s six</h1><p class="sub">Tap a slot to add a Pokémon or edit its moves.</p>
     ${notice ? `<p class="notice">${esc(notice)}</p>` : ''}
     ${state.battle ? '' : '<button class="ghost" data-act="zgOpen">Import from a Zygarden link</button>'}
     <div class="grid">${slots}</div>
@@ -220,8 +260,10 @@ function renderSetup() {
 function renderLead() {
   const slots = state.team.map((t, i) => {
     const p = mon(i), label = fastLabel(i);
-    return `<button class="slot" data-act="lead" data-i="${i}"><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
-      <span class="small">${label ? esc(label) : 'fast move unknown'}</span></button>`;
+    const n = histStats(), b = n.brought[p.speciesId] || 0, l = n.led[p.speciesId] || 0;
+    return `<button class="slot" data-act="lead" data-i="${i}"><span class="sw md">${sprite(state.team[i].id)}</span><span class="name">${esc(p.speciesName)}</span>${dots(p.types)}
+      <span class="small">${label ? esc(label) : 'fast move unknown'}</span>
+      ${state.history.length ? `<span class="small hist">${b ? `brought ${b}× · led ${l}×` : 'not brought yet'}</span>` : ''}</button>`;
   }).join('');
   $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
     <h1>Who did they lead?</h1><p class="sub">Tap their first Pokémon.</p><div class="grid">${slots}</div>`;
@@ -232,7 +274,7 @@ function trayTile(slot, act) {
   const id = fastMoveFor(slot), energy = energyOf(slot);
   const count = id ? Math.floor(energy / MOVES[id].energyGain) : '–';
   return `<button class="tile ${fainted ? 'fainted' : ''}" ${fainted ? 'disabled' : `data-act="${act}" data-i="${slot}"`}>
-    <span>${esc(mon(slot).speciesName)}</span>${dots(mon(slot).types)}
+    <span class="sw sm">${sprite(state.team[slot].id)}</span><span>${esc(mon(slot).speciesName)}</span>
     <span class="tcount">${count}</span><span class="tlabel">count</span><span class="tenergy">${energy} energy</span></button>`;
 }
 
@@ -247,9 +289,9 @@ function chargedButtons(slot, energy, gain) {
     const pie = shade => {
       const step = 360 / ids.length;
       const stops = ids.map((id, i) => {
-        const color = `color-mix(in srgb, ${COLORS[MOVES[id].type]}, #000 ${shade}%)`;
+        const color = `color-mix(in srgb, ${COLORS[MOVES[id].type]}, var(--shade) ${shade}%)`;
         const end = (i + 1) * step;
-        return ids.length > 1 ? `${color} ${i * step}deg ${end - 2}deg, #fff ${end - 2}deg ${end}deg` : `${color} 0deg 360deg`;
+        return ids.length > 1 ? `${color} ${i * step}deg ${end - 2}deg, var(--card) ${end - 2}deg ${end}deg` : `${color} 0deg 360deg`;
       });
       return `conic-gradient(${stops.join(',')})`;
     };
@@ -266,6 +308,20 @@ function chargedButtons(slot, energy, gain) {
       <span class="togo">${togo}</span>
       <span class="mname">${ids.map(id => esc(MOVES[id].name)).join('<br>')}</span></button>`;
   }).join('');
+}
+
+/* "Could be in the back": the five they aren't using. Seen ones are highlighted, KO'd ones crossed out,
+   and once all three are known the rest are marked as not in this line. */
+function peekHtml() {
+  const b = state.battle, full = b.seen.length >= 3;
+  const rows = [0, 1, 2, 3, 4, 5].filter(s => s !== b.active).map(s => {
+    const ko = b.fainted.includes(s), seen = b.seen.includes(s);
+    const cls = ko ? 'fainted' : seen ? 'seen' : full ? 'out' : '';
+    const tag = ko ? 'KO' : seen ? 'seen' : full ? 'not in line' : '';
+    return `<div class="pk ${cls}"><span class="sw sm">${sprite(state.team[s].id)}</span><span class="nm">${esc(mon(s).speciesName)}</span><span class="tg">${tag}</span></div>`;
+  }).join('');
+  return `<div class="peek" tabindex="0" role="button" aria-label="Who could be in the back"><span class="pl">BACK</span><span class="ph"></span>
+    <div class="peekpop"><div class="pkh">Could be in the back</div>${rows}</div></div>`;
 }
 
 function renderBattle() {
@@ -285,10 +341,10 @@ function renderBattle() {
   $app.innerHTML = `
     <button class="corner ko" data-act="ko" ${b.fainted.includes(slot) ? 'disabled' : ''}>KO</button>
     <button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
-    <div class="hud"><div class="name">${esc(p.speciesName)}</div>${chip}</div>
+    <div class="hud"><div class="name"><span class="sw hs">${sprite(state.team[slot].id)}</span>${esc(p.speciesName)}</div>${chip}</div>
     <div class="countrow">
       <button class="minus" data-act="minus" aria-label="Undo last tap" ${(b.log[slot] || []).length ? '' : 'disabled'}>−</button>
-      <div class="count">${count}</div><span class="spacer"></span>
+      <div class="count">${count}</div>${peekHtml()}
     </div>
     <div class="energy">${energy} / 100 energy</div>
     <div class="bar"><i style="width:${energy}%"></i></div>
@@ -302,6 +358,48 @@ function renderBattle() {
   row.classList.toggle('many', row.children.length > 4);
 }
 
+/* ---------- line history ---------- */
+/* A finished battle is saved as the Pokémon seen (lead first) and which fainted, by species so team edits can't scramble it */
+function archive() {
+  const b = state.battle;
+  if (!b) return false;
+  const touched = b.seen.length > 1 || b.fainted.length || Object.values(b.log).some(l => l.length);
+  if (!touched) return false;
+  const id = s => state.team[s].id;
+  state.history.push({ seen: b.seen.map(id), fainted: b.fainted.map(id) });
+  return true;
+}
+function histStats() {
+  const brought = {}, led = {};
+  for (const line of state.history) line.seen.forEach((id, i) => { brought[id] = (brought[id] || 0) + 1; if (!i) led[id] = (led[id] || 0) + 1; });
+  return { brought, led };
+}
+function lineRow(line, n) {
+  const cells = [0, 1, 2].map(i => {
+    const id = line.seen[i];
+    if (!id || !BY_ID[id]) return `<span class="lc unk"><span class="sw md"><span class="q">?</span></span><span class="ln">not seen</span></span>`;
+    return `<span class="lc ${line.fainted.includes(id) ? 'ko' : ''}">${i ? '' : '<span class="lead">LEAD</span>'}<span class="sw md">${sprite(id)}</span><span class="ln">${esc(BY_ID[id].speciesName)}</span></span>`;
+  }).join('');
+  return `<div class="line"><span class="gn">Game ${n}</span><div class="cells">${cells}</div></div>`;
+}
+function historyHtml() {
+  const { brought, led } = histStats();
+  const lines = state.history.map((l, i) => lineRow(l, i + 1)).join('') || '<p class="hint">No finished battles yet.</p>';
+  const six = state.team.filter(Boolean).map(t => {
+    const n = brought[t.id] || 0;
+    return `<div class="sx ${n ? '' : 'fresh'}"><span class="sw md">${sprite(t.id)}</span><span class="ln">${esc(BY_ID[t.id].speciesName)}</span>
+      <span class="tg">${n ? `brought ${n}×${led[t.id] ? ` · led ${led[t.id]}×` : ''}` : 'not brought yet'}</span></div>`;
+  }).join('');
+  return `<h3>Lines so far</h3>${lines}<h3>Their six</h3><div class="sixgrid">${six}</div>`;
+}
+function renderPrep() {
+  $app.innerHTML = `<button class="corner menu" data-act="menu" aria-label="Menu">☰</button>
+    <h1>Battle prep</h1><p class="sub">Game ${state.history.length + 1} next · what they’ve brought so far</p>
+    <div class="prepbody">${historyHtml()}</div>
+    <button class="primary" data-act="toLead">Choose their lead</button>
+    <button class="link ctr" data-act="movesets">Edit movesets</button>`;
+}
+
 /* ---------- dialogs ---------- */
 const sheet = (html, tall) => `<div class="sheet ${tall ? 'tall' : ''}">${html}</div>`;
 const closeBtn = (label = 'Cancel') => `<button class="link" data-act="close">${label}</button>`;
@@ -313,7 +411,7 @@ function renderModal() {
   if (modal) html = DIALOGS[modal.type]();
   else if (state.screen === 'battle') {
     if (b.fainted.length === 3) {
-      html = sheet(`<h2>All three fainted</h2><button class="primary" data-act="newBattle">New battle</button>
+      html = sheet(`<h2>All three fainted</h2><button class="primary" data-act="newBattle">Next battle</button>
         <button class="link" data-act="undo">Undo last KO</button>`);
     } else if (b.picking || (b.fainted.includes(b.active))) {
       html = DIALOGS.pick();
@@ -356,7 +454,7 @@ const DIALOGS = {
     const known = b.seen.filter(s => s !== b.active && !b.fainted.includes(s));
     // After a KO, offer known survivors; an unseen Pokémon is available until all three are revealed
     const unseen = b.seen.length < 3 ? [0,1,2,3,4,5].filter(s => !b.seen.includes(s)) : [];
-    const row = (s, note) => `<button class="row" data-act="switch" data-i="${s}">${dots(mon(s).types)}${esc(mon(s).speciesName)}<span class="info">${note}</span></button>`;
+    const row = (s, note) => `<button class="row" data-act="switch" data-i="${s}"><span class="sw sm">${sprite(state.team[s].id)}</span>${esc(mon(s).speciesName)}<span class="info">${note}</span></button>`;
     const rows = (forced ? known.map(s => row(s, `seen · ${energyOf(s)} energy`)).join('') : '') +
       (unseen.length && forced && known.length ? '<div class="head">Or someone new</div>' : '') + unseen.map(s => row(s, '')).join('');
     return sheet(`<h2>${forced ? 'Who came in?' : 'Switch to…'}</h2><div class="scroll">${rows}</div>
@@ -367,8 +465,10 @@ const DIALOGS = {
     const item = (act, label, note, cls = '') => `<button class="row ${cls}" data-act="${act}">${label}<span class="info">${note}</span></button>`;
     return sheet(`<h2>Menu</h2>
       ${inBattle ? item('undo', 'Undo last action', 'tap, switch or KO') : ''}
-      ${inBattle ? item('newBattle', 'End battle', 'keeps known moves') : ''}
+      ${inBattle ? item('newBattle', 'End battle', 'saves their line') : ''}
+      ${state.history.length && state.screen !== 'prep' ? item('showHistory', 'Line history', `${state.history.length} game${state.history.length > 1 ? 's' : ''}`) : ''}
       ${item('movesets', 'Update movesets', '')}
+      ${item('theme', 'Appearance', THEME_LABEL[themeMode()])}
       ${item('confirmEnd', 'End set', 'erases everything', 'danger')}
       ${closeBtn('Close')}`);
   },
@@ -394,9 +494,12 @@ const DIALOGS = {
       ${many ? '<input id="zq" type="search" placeholder="Search players…" autocomplete="off" autocorrect="off" spellcheck="false">' : ''}
       <div class="scroll" id="zlist">${zgList('')}</div>`, many);
   },
+  history() {
+    return sheet(`<div class="head"><h2>Line history</h2>${closeBtn('Close')}</div><div class="scroll">${historyHtml()}</div>`, true);
+  },
   confirm() {
     return sheet(`<h2>End this set?</h2><p style="text-align:center">The team of six and all known moves will be erased.</p>
-      <button class="primary" style="background:var(--red-d)" data-act="endSet">End set</button>${closeBtn()}`);
+      <button class="primary dng" data-act="endSet">End set</button>${closeBtn()}`);
   },
 };
 
@@ -408,7 +511,7 @@ function searchResults(query) {
   return MONS.filter(p => !takenDex.has(p.dex) && q.split(' ').every(w => clean(p).includes(w)))
     .sort((a, b) => (clean(b).startsWith(q) - clean(a).startsWith(q)) || (rank(a) - rank(b)) || a.speciesName.localeCompare(b.speciesName))
     .slice(0, 50)
-    .map(p => `<button class="row" data-act="choose" data-id="${p.speciesId}">${dots(p.types)}${esc(p.speciesName)}</button>`).join('')
+    .map(p => `<button class="row" data-act="choose" data-id="${p.speciesId}"><span class="sw sm">${sprite(p.speciesId, true)}</span>${esc(p.speciesName)}<span class="info">${dots(p.types)}</span></button>`).join('')
     || '<p>No match.</p>';
 }
 
@@ -552,7 +655,7 @@ async function zgImport(entry) {
     if (id) team.push({ id, ...defaultMoves(movePool(BY_ID[id])) }); else missed.push(r.name);
   }
   while (team.length < 6) team.push(null);
-  state.team = team; state.known = {}; state.undo = []; state.battle = null; state.screen = 'setup';
+  state.team = team; state.known = {}; state.undo = []; state.battle = null; state.history = []; state.screen = 'setup';
   notice = `Imported ${entry.name}’s team.` + (missed.length ? ` Couldn’t match ${missed.join(', ')}, so add that one by hand.` : '');
   render();
 }
@@ -583,7 +686,10 @@ const ACTIONS = {
     if (old && old.id !== draft.id) state.undo = [];
     modal = null;
   },
-  ready: () => { notice = ''; state.screen = state.battle ? 'battle' : 'lead'; },
+  ready: () => { notice = ''; state.screen = state.battle ? 'battle' : state.history.length ? 'prep' : 'lead'; },
+  toLead: () => { state.screen = 'lead'; },
+  theme: () => { cycleTheme(); },
+  showHistory: () => { modal = { type: 'history' }; },
   lead: d => { state.battle = freshBattle(+d.i); state.undo = []; state.screen = 'battle'; },
   fast: () => { if (needsFast(state.battle.active)) modal = { type: 'fast' }; },
   setFast: d => {
@@ -613,7 +719,7 @@ const ACTIONS = {
   menu: () => { modal = { type: 'menu' }; },
   close: () => { modal = null; },
   undo: () => { undo(); modal = null; },
-  newBattle: () => { state.battle = null; state.undo = []; state.screen = 'lead'; modal = null; },
+  newBattle: () => { const kept = archive(); state.battle = null; state.undo = []; state.screen = kept ? 'prep' : 'lead'; modal = null; },
   movesets: () => { state.screen = 'setup'; modal = null; },
   confirmEnd: () => { modal = { type: 'confirm' }; },
   endSet: () => { state = freshState(state.meta); modal = null; },
@@ -658,6 +764,35 @@ document.addEventListener('input', e => {
   if (e.target.id === 'zjson' && modal) modal.json = e.target.value;
   if (e.target.id === 'zq' && modal) document.getElementById('zlist').innerHTML = zgList(e.target.value);
 });
+
+/* Step down the sprite list when an image is missing */
+document.addEventListener('error', e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains('spr')) return;
+  const next = (img.dataset.alt || '').split('|').filter(Boolean);
+  if (next.length) { img.src = next.shift(); img.dataset.alt = next.join('|'); } else img.classList.add('gone');
+}, true);
+
+/* "Back" peek: hover with a mouse; press and hold on touch (it disappears the moment you let go) */
+let peekHeld = null;
+const peekOf = e => e.target.closest && e.target.closest('.peek');
+document.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') peekOf(e)?.classList.add('open'); });
+document.addEventListener('pointerout', e => {
+  const p = peekOf(e);
+  if (e.pointerType === 'mouse' && p && !p.contains(e.relatedTarget)) p.classList.remove('open');
+});
+document.addEventListener('pointerdown', e => {
+  const p = peekOf(e);
+  if (!p || e.pointerType === 'mouse') return;
+  p.classList.add('open'); peekHeld = p;
+  try { p.setPointerCapture(e.pointerId); } catch {}
+});
+const peekEnd = () => { if (peekHeld) { peekHeld.classList.remove('open'); peekHeld = null; } };
+document.addEventListener('pointerup', peekEnd);
+document.addEventListener('pointercancel', peekEnd);
+document.addEventListener('contextmenu', e => { if (peekOf(e)) e.preventDefault(); });
+document.addEventListener('focusin', e => { const p = peekOf(e); if (p && e.target.matches(':focus-visible')) p.classList.add('open'); });
+document.addEventListener('focusout', e => peekOf(e)?.classList.remove('open'));
 
 /* Keep the screen awake while watching a stream */
 async function wake() { try { await navigator.wakeLock.request('screen'); } catch {} }
