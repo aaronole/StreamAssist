@@ -10,7 +10,7 @@ const ZG_ORIGIN = RELAY.trim().replace(/\/$/, '').replace(/^(?!https?:\/\/)(?=.)
 const DEFAULT_META = { cup: 'all', cp: 1500 }; // Great League
 const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/';
 const SPRITE_FILL = 0.88; // how much of the square a backup icon (border included) should fill
-const SPRITE_OUTLINE = 1.9; // thickness of its dark border, in pixels of a 128px image (about 0.7px at the usual size)
+const SPRITE_OUTLINE = 2.1; // thickness of its dark border, in pixels of a 128px image (about 0.7px at the usual size)
 const SHADOW_STYLE = 'c'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura
 const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
 const THEME_KEY = 'fc-theme';
