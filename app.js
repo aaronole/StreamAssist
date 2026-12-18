@@ -12,7 +12,11 @@ const SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sp
 const SPRITE_FILL = 0.88; // how much of the square a backup icon (border included) should fill
 const SPRITE_OUTLINE = 2.1; // thickness of its dark border, in pixels of a 128px image (about 0.7px at the usual size)
 const SHADOW_STYLE = 'c'; // purple haze on Shadow Pokémon: 'a' tight glow, 'b' soft haze, 'c' purple line + haze, 'd' deep aura
-const SPRITE_DIRS = { s: 'versions/generation-ix/scarlet-violet/icons/', h: 'other/home/', d: '' };
+const SPRITE_DIRS = {
+  s: 'versions/generation-ix/scarlet-violet/icons/', c: 'versions/generation-ix/champions/icons/',
+  b: 'versions/generation-viii/brilliant-diamond-shining-pearl/icons/', h: 'other/home/', d: '',
+};
+const SPRITE_ORDER = 'scbh'; // Scarlet/Violet, then Champions, then Brilliant Diamond/Shining Pearl, then HOME (the only one that needs a drawn border)
 const THEME_KEY = 'fc-theme';
 const NO_RANKINGS = ['championshipseries', 'custom']; // formats PvPoke publishes no rankings for
 const COLORS = { normal:'#8f979d', fire:'#d9814a', water:'#4f86c6', electric:'#d6b23a', grass:'#5d9f60', ice:'#62b8b2', fighting:'#c0566c',
@@ -47,6 +51,22 @@ function cycleTheme() {
 }
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+/* Portrait only on phones. Where the browser allows it (installed Android apps) the screen is really locked; iPhones
+   ignore that, so when one is turned sideways the whole page is turned back so it stays upright on the phone itself. */
+try { screen.orientation.lock('portrait').catch(() => {}); } catch {}
+const IS_PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700;
+function updateTilt() {
+  let a = typeof window.orientation === 'number' ? window.orientation : screen.orientation ? screen.orientation.angle : 0;
+  a = ((a % 360) + 360) % 360; if (a === 270) a = -90;
+  const sideways = IS_PHONE && (a === 90 || a === -90), root = document.documentElement;
+  root.classList.toggle('tilt', sideways);
+  if (sideways) root.dataset.tilt = a === 90 ? 'ccw' : 'cw'; else delete root.dataset.tilt;
+}
+updateTilt();
+addEventListener('orientationchange', updateTilt);
+addEventListener('resize', updateTilt);
+if (screen.orientation) screen.orientation.addEventListener('change', updateTilt);
 
 function freshState(meta = DEFAULT_META) {
   return { meta: { ...meta }, screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [], history: [] };
@@ -224,18 +244,18 @@ const dots = types => `<span class="dots">${types.filter(t => t !== 'none').map(
 function spriteUrls(id) {
   const base = id.replace(/_shadow$/, ''), dex = BY_ID[id] ? BY_ID[id].dex : '';
   const code = (typeof SPRITE_MAP !== 'undefined' && (SPRITE_MAP[base] || SPRITE_MAP[id])) || 's' + dex, file = code.slice(1);
-  const urls = [];
-  if (code[0] === 's') urls.push(SPRITE_BASE + SPRITE_DIRS.s + file + '.png');
-  if (code[0] === 's' || code[0] === 'h') urls.push(SPRITE_BASE + SPRITE_DIRS.h + file + '.png');
+  const from = SPRITE_ORDER.indexOf(code[0]);
+  const urls = from < 0 ? [] : [...SPRITE_ORDER.slice(from)].map(k => SPRITE_BASE + SPRITE_DIRS[k] + file + '.png');
   urls.push(SPRITE_BASE + file + '.png');
   return urls;
 }
-/* Backup icons (HOME renders) are redrawn once into a square: cropped to the visible pixels, scaled to match the size of
+/* Icons from Scarlet/Violet, Champions and Brilliant Diamond/Shining Pearl already have the dark border and the right size.
+   Anything that has to come from HOME instead is redrawn once into a square: cropped to the visible pixels, scaled to match the size of
    the Scarlet/Violet icons, and given a dark border like theirs. Done in a canvas so it looks the same in every browser. */
 const SPRITE_BAKED = new Map(); // original url -> processed image
 function bakeSprite(img) {
   const src = img.src;
-  if (src.startsWith('data:') || src.includes('/scarlet-violet/') || !img.naturalWidth) return;
+  if (src.startsWith('data:') || /\/(scarlet-violet|champions|brilliant-diamond-shining-pearl)\//.test(src) || !img.naturalWidth) return;
   if (!SPRITE_BAKED.has(src)) {
     let out = '';
     try {
@@ -329,7 +349,7 @@ function chargedButtons(slot, energy, gain) {
     if (!groups.has(cost)) groups.set(cost, []);
     groups.get(cost).push(id);
   }
-  return [...groups].sort((a, b) => a[0] - b[0]).map(([cost, ids]) => {
+  return [...groups].sort((a, b) => a[0] - b[0]).map(([cost, ids], index) => {
     const pie = shade => {
       const step = 360 / ids.length;
       const stops = ids.map((id, i) => {
@@ -347,7 +367,7 @@ function chargedButtons(slot, energy, gain) {
     const times = Math.floor(energy / cost);
     const togo = toGo(energy, cost, gain);
     return `<button class="move ${times ? 'ready' : ''}" data-act="throw" data-cost="${cost}">
-      <span class="cost">${cost}</span>
+      <span class="cost">${cost}</span><span class="keycap">${index + 1}</span>
       <span class="circle"><i style="background:${pie(0)};opacity:.25"></i>${layers}${times > 1 ? `<span class="times">×${times}</span>` : ''}</span>
       <span class="togo">${togo}</span>
       <span class="mname">${ids.map(id => esc(MOVES[id].name)).join('<br>')}</span></button>`;
@@ -393,7 +413,7 @@ function renderBattle() {
     <div class="energy">${energy} / 100 energy</div>
     <div class="bar"><i style="width:${energy}%"></i></div>
     <div class="field">
-      <div class="tapzone" data-tap>Tap for each<br>fast move</div>
+      <div class="tapzone" data-tap>Tap for each<br>fast move<span class="kbd-hint">or press Space</span></div>
       <div class="tray">${tray}</div>
     </div>
     <div class="charged">${chargedButtons(slot, energy, move ? move.energyGain : 1)}</div>`;
@@ -800,14 +820,29 @@ document.addEventListener('click', e => {
 });
 
 /* Fast move taps register on touch-down so quick tapping doesn't drop any. */
-document.addEventListener('pointerdown', e => {
-  if (!e.target.closest('[data-tap]')) return;
-  e.preventDefault();
+function tapFast() {
   const b = state.battle, slot = b.active;
   if (!fastMoveFor(slot) || b.fainted.includes(slot) || energyOf(slot) >= 100) return;
   snapshot();
   (b.log[slot] ||= []).push('f');
   render();
+}
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('[data-tap]')) return;
+  e.preventDefault();
+  tapFast();
+});
+
+/* Desktop shortcuts: Space = a fast move, 1 2 3 … = the charged move circles from left to right */
+const HAS_KEYBOARD = matchMedia('(hover: hover) and (pointer: fine)').matches;
+document.addEventListener('keydown', e => {
+  if (!HAS_KEYBOARD || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (state.screen !== 'battle' || !state.battle || !$modal.hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  if (e.key === ' ') { e.preventDefault(); tapFast(); }
+  else if (/^[1-9]$/.test(e.key)) {
+    const btn = document.querySelectorAll('.move[data-act=throw]')[+e.key - 1];
+    if (btn) { e.preventDefault(); btn.click(); }
+  }
 });
 
 document.addEventListener('change', async e => {
