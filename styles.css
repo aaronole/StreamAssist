@@ -231,11 +231,6 @@ html.standalone { --extra-top: 12px; }
 /* Select Lead has no subtitle, so give the grid room below the title and the menu button */
 h1 + .grid { margin-top: 24px; }
 
-/* Phones turned sideways: counter-rotate the page so it stays upright relative to the phone */
-html.tilt body { position: fixed; top: 0; left: 0; width: 100vh; width: 100dvh; height: 100vw; height: 100dvw; transform-origin: 0 0; overflow: hidden; }
-html.tilt[data-tilt=ccw] body { transform: translateY(100vh) rotate(-90deg); transform: translateY(100dvh) rotate(-90deg); }
-html.tilt[data-tilt=cw] body { transform: translateX(100vw) rotate(90deg); transform: translateX(100dvw) rotate(90deg); }
-html.tilt #app { height: 100%; }
 
 /* Keyboard hints only show where there is a keyboard (desktop) */
 .keycap, .kbd-hint { display: none; }
