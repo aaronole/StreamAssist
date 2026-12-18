@@ -213,3 +213,14 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .spr.shd-c { --haze: drop-shadow(1px 0 0 #a855f7) drop-shadow(-1px 0 0 #a855f7) drop-shadow(0 1px 0 #a855f7) drop-shadow(0 -1px 0 #a855f7) drop-shadow(0 0 6px #9333eab0); }
 .spr.shd-d { --haze: drop-shadow(0 0 3px #c026d3) drop-shadow(0 0 7px #7e22ce) drop-shadow(0 0 12px #6b21a8b0); }
 .spr.shd { filter: var(--haze); }
+
+/* Moves dialog header: Cancel left, Pokémon (tap to change) centre, Save right */
+.head3 { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; flex: none; margin-top: 2px; }
+.head3 > .link:first-child { justify-self: start; }
+.head3 .save { justify-self: end; }
+.head3 .save:disabled { opacity: .4; }
+.who { display: flex; flex-direction: column; align-items: center; gap: 0; padding: 0 8px; border-radius: 12px; }
+.who:active { background: var(--soft); }
+.sw.lg { width: 60px; height: 60px; }
+.wn { font-size: 20px; font-weight: 800; color: var(--ink); display: inline-flex; align-items: center; gap: 4px; }
+.wn i { font-style: normal; font-size: 18px; color: var(--link); line-height: 1; margin-top: -4px; }
