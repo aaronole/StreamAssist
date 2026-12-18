@@ -479,9 +479,10 @@ const DIALOGS = {
     }).join('');
     const head = (title, kind) => `<div class="head">${title}<span><button class="link" data-act="all" data-kind="${kind}">All</button><button class="link" data-act="none" data-kind="${kind}">None</button></span></div>`;
     const ok = draft.fast.length && draft.charged.length;
-    return sheet(`<div class="head"><button class="link" data-act="change">Change</button><h2>${esc(p.speciesName)}</h2>${closeBtn()}</div>
-      <div class="scroll" id="movelist">${head('Viable fast moves', 'fast')}${list('fast')}${head('Viable charged moves', 'charged')}${list('charged')}</div>
-      <button class="primary" data-act="saveMoves" ${ok ? '' : 'disabled'}>Save</button>`, true);
+    return sheet(`<div class="head3">${closeBtn()}
+        <button class="who" data-act="change" aria-label="Change Pokémon"><span class="sw lg">${sprite(draft.id)}</span><span class="wn">${esc(p.speciesName)}<i>⌄</i></span></button>
+        <button class="link save" data-act="saveMoves" ${ok ? '' : 'disabled'}>Save</button></div>
+      <div class="scroll" id="movelist">${head('Viable fast moves', 'fast')}${list('fast')}${head('Viable charged moves', 'charged')}${list('charged')}</div>`, true);
   },
   fast() {
     const slot = state.battle.active;
