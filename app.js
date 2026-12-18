@@ -52,22 +52,6 @@ function cycleTheme() {
 applyTheme();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
 
-/* Portrait only on phones. Where the browser allows it (installed Android apps) the screen is really locked; iPhones
-   ignore that, so when one is turned sideways the whole page is turned back so it stays upright on the phone itself. */
-try { screen.orientation.lock('portrait').catch(() => {}); } catch {}
-const IS_PHONE = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 700;
-function updateTilt() {
-  let a = typeof window.orientation === 'number' ? window.orientation : screen.orientation ? screen.orientation.angle : 0;
-  a = ((a % 360) + 360) % 360; if (a === 270) a = -90;
-  const sideways = IS_PHONE && (a === 90 || a === -90), root = document.documentElement;
-  root.classList.toggle('tilt', sideways);
-  if (sideways) root.dataset.tilt = a === 90 ? 'ccw' : 'cw'; else delete root.dataset.tilt;
-}
-updateTilt();
-addEventListener('orientationchange', updateTilt);
-addEventListener('resize', updateTilt);
-if (screen.orientation) screen.orientation.addEventListener('change', updateTilt);
-
 function freshState(meta = DEFAULT_META) {
   return { meta: { ...meta }, screen: 'setup', team: [null, null, null, null, null, null], known: {}, battle: null, undo: [], history: [] };
 }
@@ -527,11 +511,11 @@ const DIALOGS = {
     const item = (act, label, note, cls = '') => `<button class="row ${cls}" data-act="${act}">${label}<span class="info">${note}</span></button>`;
     return sheet(`<h2>Menu</h2>
       ${inBattle ? item('undo', 'Undo last action', 'tap, switch or KO') : ''}
-      ${inBattle ? item('newBattle', 'End battle', 'saves their line') : ''}
       ${state.history.length && state.screen !== 'prep' ? item('showHistory', 'Line history', `${state.history.length} game${state.history.length > 1 ? 's' : ''}`) : ''}
       ${item('movesets', 'Update movesets', '')}
       ${item('theme', 'Appearance', THEME_LABEL[themeMode()])}
-      ${item('confirmEnd', 'End set', 'erases everything', 'danger')}
+      ${inBattle ? item('newBattle', 'End battle', 'saves their line') : ''}
+      ${state.screen === 'prep' ? item('confirmEnd', 'End set', 'erases everything', 'danger') : ''}
       ${closeBtn('Close')}`);
   },
   zg() {
