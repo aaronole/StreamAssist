@@ -1,5 +1,6 @@
 /* Great Ball palette: blue #268ab7 / #0075ab, red #ed533a, white body */
 :root {
+  --top: calc(max(10px, env(safe-area-inset-top)) + var(--extra-top, 0px));
   --blue: #268ab7; --blue-d: #0a6a9c; --soft: #e4f1f8;
   --red: #ed533a; --red-d: #c93f27;
   --ink: #16303d; --muted: #5d7683; --line: #d2e0e8; --bg: #eef4f8; --card: #fff;
@@ -48,7 +49,7 @@ button, input, select { font: inherit; color: inherit; }
 button { border: 0; background: none; cursor: pointer; }
 button:disabled { opacity: .4; }
 #app { height: 100dvh; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column;
-  padding: max(10px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); }
+  padding: var(--top) 12px max(12px, env(safe-area-inset-bottom)); }
 .loading { margin: auto; text-align: center; color: var(--muted); }
 
 .brand { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 20px; font-weight: 800; color: var(--link); margin-top: 4px; }
@@ -68,7 +69,7 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .primary:active { background: var(--btn-d); }
 .primary.dng { background: var(--dng); }
 
-.corner { position: absolute; top: max(10px, env(safe-area-inset-top)); width: 52px; height: 52px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-weight: 700; font-size: 16px; z-index: 2; }
+.corner { position: absolute; top: var(--top); width: 52px; height: 52px; border-radius: 50%; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); color: var(--ink); font-weight: 700; font-size: 16px; z-index: 2; }
 .corner.ko { left: max(12px, calc(50% - 248px)); color: var(--ko); letter-spacing: .03em; }
 .corner.ko:active { background: var(--ko-bg); }
 .corner.menu { right: max(12px, calc(50% - 248px)); font-size: 24px; }
@@ -224,3 +225,8 @@ h1 { font-size: 22px; text-align: center; margin: 14px 40px 2px; }
 .sw.lg { width: 60px; height: 60px; }
 .wn { font-size: 20px; font-weight: 800; color: var(--ink); display: inline-flex; align-items: center; gap: 4px; }
 .wn i { font-style: normal; font-size: 18px; color: var(--link); line-height: 1; margin-top: -4px; }
+
+/* iPhone home-screen app: iOS softly blurs the strip just under the status bar, so start a little lower there */
+html.standalone { --extra-top: 12px; }
+/* Select Lead has no subtitle, so give the grid room below the title and the menu button */
+h1 + .grid { margin-top: 24px; }
