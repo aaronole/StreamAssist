@@ -42,7 +42,7 @@ function applyTheme() {
   if (mode === 'auto') root.removeAttribute('data-theme'); else root.dataset.theme = mode;
   const dark = mode === 'dark' || (mode === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = dark ? '#0d1a22' : '#eef4f8';
+  if (meta) meta.content = dark ? '#1c0f0d' : '#fbf0ed';
 }
 function cycleTheme() {
   const next = { auto: 'light', light: 'dark', dark: 'auto' }[themeMode()];
